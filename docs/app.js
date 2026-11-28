@@ -2,6 +2,7 @@
 
 const HOLDINGS_KEY = "regime-monitor.holdings.v1";
 const PREFS_KEY = "regime-monitor.prefs.v1";
+const THEME_KEY = "regime-monitor.theme";
 const MAX_POINTS = 1200;
 const HIST_LIMIT = 25;
 
@@ -65,9 +66,10 @@ function renderRegime() {
   }).join("");
   const t = d.allocations[d.regime];
   $("target").textContent = "Target: " + d.assets.map((a) => `${d.asset_labels[a]} ${t[a]}%`).join(" · ");
-  if (d.failed_fetches > 0) {
-    const w = $("data-warning");
-    w.hidden = false;
+  // Same threshold as the push alert: a single stale run is usually a US market holiday.
+  const w = $("data-warning");
+  w.hidden = !(d.failed_fetches >= (d.data_alert_after_failures || 2));
+  if (!w.hidden) {
     w.textContent = `Data warning: ${d.failed_fetches} run(s) without a new close. ${d.last_error || ""}`;
   }
 }
@@ -347,7 +349,27 @@ function renderHistory() {
 }
 
 // ---------- wiring ----------
+// ---------- theme ----------
+function themePref() {
+  try { return localStorage.getItem(THEME_KEY) || "auto"; } catch { return "auto"; }
+}
+
+function applyTheme(t) {
+  const root = document.documentElement;
+  if (t === "light" || t === "dark") root.setAttribute("data-theme", t); else root.removeAttribute("data-theme");
+  const dark = t === "dark" || (t === "auto" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+  document.querySelector('meta[name="theme-color"]').setAttribute("content", dark ? "#0b1220" : "#f4f5f7");
+  document.querySelectorAll("#theme button").forEach((b) => b.classList.toggle("on", b.dataset.theme === t));
+  if (DATA) { renderRegime(); renderCharts(); }
+}
+
 document.addEventListener("DOMContentLoaded", () => {
+  applyTheme(themePref());
+  $("theme").addEventListener("click", (e) => {
+    const b = e.target.closest("button"); if (!b) return;
+    try { localStorage.setItem(THEME_KEY, b.dataset.theme); } catch { /* private mode */ }
+    applyTheme(b.dataset.theme);
+  });
   $("range").addEventListener("click", (e) => {
     const b = e.target.closest("button"); if (!b) return;
     prefs.range = +b.dataset.range; store.set(PREFS_KEY, prefs); renderCharts();
@@ -357,7 +379,7 @@ document.addEventListener("DOMContentLoaded", () => {
     prefs.hist = b.dataset.src; histAll = false; store.set(PREFS_KEY, prefs); renderHistory();
   });
   $("hist-more").addEventListener("click", () => { histAll = true; renderHistory(); });
-  window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => DATA && renderCharts());
+  window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { if (themePref() === "auto") applyTheme("auto"); });
   load();
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 });

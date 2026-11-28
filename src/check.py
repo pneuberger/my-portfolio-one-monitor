@@ -167,6 +167,7 @@ def dashboard_data(df: pd.DataFrame, cfg: dict, state: dict, today: date) -> dic
            "normal_contribution_mode": cfg.get("normal_contribution_mode", "by_target"),
            "refill_cap_months": cfg["refill_cap_months"],
            "payday_day": cfg["payday_day"], "failed_fetches": state["failed_fetches"],
+           "data_alert_after_failures": cfg["data_alert_after_failures"],
            "last_error": state.get("last_error")}
     if df.empty:
         return out
