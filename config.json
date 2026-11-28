@@ -12,27 +12,31 @@
     "normal": {
       "acwi": 70,
       "small_cap": 10,
-      "bonds": 10,
-      "cash": 10
+      "gov_bonds": 8,
+      "ultra_short": 8,
+      "gold": 4
     },
     "crisis": {
       "acwi": 78,
       "small_cap": 12,
-      "bonds": 5,
-      "cash": 5
+      "gov_bonds": 4,
+      "ultra_short": 4,
+      "gold": 2
     },
     "escalation": {
       "acwi": 85,
       "small_cap": 15,
-      "bonds": 0,
-      "cash": 0
+      "gov_bonds": 0,
+      "ultra_short": 0,
+      "gold": 0
     }
   },
   "asset_labels": {
     "acwi": "MSCI ACWI",
     "small_cap": "MSCI World Small Cap",
-    "bonds": "EUR inflation-linked govt bonds",
-    "cash": "Cash"
+    "gov_bonds": "Govt bonds 1-3Y",
+    "ultra_short": "Ultra short",
+    "gold": "Gold"
   },
   "normal_contribution_mode": "by_target",
   "payday_day": 1,
@@ -40,5 +44,12 @@
   "data_alert_after_failures": 2,
   "data_alert_repeat_every": 5,
   "weekly_summary": false,
-  "dashboard_url": "https://pneuberger.github.io/my-portfolio-one-monitor/"
+  "dashboard_url": "https://pneuberger.github.io/my-portfolio-one-monitor/",
+  "asset_names": {
+    "acwi": "MSCI ACWI",
+    "small_cap": "MSCI World Small Cap",
+    "gov_bonds": "FTSE MTS HR MacWgt Gov Bd 1-3Y MP TR EUR",
+    "ultra_short": "JPM GCI Ultra Short x Banks 2% IC TR USD",
+    "gold": "Gold"
+  }
 }

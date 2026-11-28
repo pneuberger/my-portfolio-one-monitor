@@ -4,11 +4,14 @@ Watches the **MSCI World USD price index** (`^990100-USD-STRD`) every trading da
 
 Runs entirely on **GitHub Actions + GitHub Pages + ntfy.sh**. There is no server, database or cost.
 
-| Regime | ACWI | World Small Cap | EUR infl.-linked bonds | Cash |
-|---|---|---|---|---|
-| Normal (A) | 70% | 10% | 10% | 10% |
-| Crisis (B) | 78% | 12% | 5% | 5% |
-| Escalation (C) | 85% | 15% | 0% | 0% |
+| Regime | ACWI | World Small Cap | Govt bonds 1-3Y | Ultra short | Gold |
+|---|---|---|---|---|---|
+| Normal (A) | 70% | 10% | 8% | 8% | 4% |
+| Crisis (B) | 78% | 12% | 4% | 4% | 2% |
+| Escalation (C) | 85% | 15% | 0% | 0% | 0% |
+
+- **Equity:** MSCI ACWI, MSCI World Small Cap
+- **Defensive (bonds / liquidity / gold):** FTSE MTS HR MacWgt Gov Bd 1-3Y MP TR EUR ("Govt bonds 1-3Y"), JPM GCI Ultra Short x Banks 2% IC TR USD ("Ultra short"), Gold. They're split 40 / 40 / 20.
 
 ### Regime changes
 
@@ -33,8 +36,8 @@ From *Erfolgreich wissenschaftlich investieren* (2nd ed., p. 46, "Steuerung der 
 - **Daily close only.** Intraday moves don't count.
 - **Every regime change alerts.** There is no buffer and no confirmation days. Today's regime is compared with the **last notified** regime in `data/state.json`, so missed days and skipped regimes (Normal ↔ Escalation) produce exactly one alert.
 - **First run:** sends "monitoring started" with the current regime, target and the next trigger levels. If the rule engine changes (`RULES_VERSION` in `src/check.py`), the next run sends "monitoring restarted – rules changed" instead of a crossing alert.
-- **Downward crossing:** buy equities using bonds and cash. The alert lists the pp shifts and € amounts. The € figures are based on the `PORTFOLIO_VALUE_EUR` secret, which you update now and then.
-- **Upward crossing:** no sales. A **refill phase** starts: 100% of each monthly contribution goes to bonds and cash (50/50) until they are back at target.
+- **Downward crossing:** buy equities using the defensive assets. The alert lists the pp shifts and € amounts. The € figures are based on the `PORTFOLIO_VALUE_EUR` secret, which you update now and then.
+- **Upward crossing:** no sales. A **refill phase** starts: 100% of each monthly contribution goes to the defensive assets (40 / 40 / 20: govt bonds 1-3Y / ultra short / gold) until they are back at target.
   - On payday you get a reminder: the first run on or after `payday_day`.
   - When the estimated gap is filled, you get "refill complete".
   - If it isn't filled after 12 months, you get "sell the remainder".

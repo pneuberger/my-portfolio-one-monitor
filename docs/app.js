@@ -266,7 +266,8 @@ function renderHoldings() {
   const form = $("holdings");
   const h = store.get(HOLDINGS_KEY, {});
   form.innerHTML = DATA.assets.map((a) => `
-    <label>${DATA.asset_labels[a]}
+    <label>${DATA.asset_labels[a]}${(DATA.asset_names || {})[a] && DATA.asset_names[a] !== DATA.asset_labels[a]
+      ? `<span class="asset-name">${DATA.asset_names[a]}</span>` : ""}
       <input type="number" inputmode="decimal" min="0" step="any" name="${a}" value="${h[a] ?? ""}" placeholder="€">
     </label>`).join("") + `
     <label>Monthly contribution
@@ -302,7 +303,7 @@ function renderAlloc() {
     let cls = Math.abs(trade) < 1 ? "" : trade > 0 ? "buy" : "sell";
     let txt = Math.abs(trade) < 1 ? "on target" : `${trade > 0 ? "buy" : "sell"} ${eur(Math.abs(trade))}`;
     if (refillActive && trade <= -1) { cls = ""; txt = `${eur(-trade)} over target (no sale during refill)`; }
-    if (refillActive && trade >= 1 && !["bonds", "cash"].includes(a)) { cls = ""; txt = `${eur(trade)} under target`; }
+    if (refillActive && trade >= 1 && !DATA.defensive.includes(a)) { cls = ""; txt = `${eur(trade)} under target`; }
     html += `<div class="alloc-row">
       <div class="alloc-top"><span class="name">${DATA.asset_labels[a]}</span><span>${pct(cur)} / ${t[a]}%</span></div>
       <div class="bar"><div class="fill" style="width:${Math.min(100, cur * 100)}%"></div><div class="mark" style="left:calc(${tgt * 100}% - 1px)"></div></div>
@@ -334,7 +335,9 @@ function renderRefill() {
   let progress = r.progress, gap = null, monthsNeeded = r.months_left_estimate, source = "estimate from contributions";
   if (has) {
     const t = DATA.allocations[DATA.regime];
-    gap = Math.max(0, ((t.bonds + t.cash) / 100) * total - ((h.bonds || 0) + (h.cash || 0)));
+    const defTarget = DATA.defensive.reduce((s, a) => s + t[a], 0) / 100;
+    const defHeld = DATA.defensive.reduce((s, a) => s + (h[a] || 0), 0);
+    gap = Math.max(0, defTarget * total - defHeld);
     const initialGap = (r.gap_pp / 100) * total;
     progress = initialGap > 0 ? Math.max(0, Math.min(1, 1 - gap / initialGap)) : 1;
     monthsNeeded = c > 0 ? Math.ceil(gap / c) : "– (enter contribution)";
@@ -351,7 +354,7 @@ function renderRefill() {
     <div class="kv"><span>Months of contributions left</span><strong>${monthsNeeded}</strong></div>
     <div class="kv"><span>Started</span><strong>${r.started}</strong></div>
     <div class="kv"><span>Safety net (sell remainder)</span><strong>${r.cap_date} · ${monthsToCap} mo / ${daysToCap} d</strong></div>
-    <p class="muted small-text">Each payday: ${splitTxt}. ${has && gap <= 0 ? "Your holdings show bonds and cash back at target." : ""}</p>`;
+    <p class="muted small-text">Each payday: ${splitTxt}. ${has && gap <= 0 ? "Your holdings show the defensive assets back at target." : ""}</p>`;
 }
 
 // ---------- history ----------

@@ -18,9 +18,9 @@ import pandas as pd
 REGIMES = ("normal", "crisis", "escalation")
 RANK = {r: i for i, r in enumerate(REGIMES)}
 LABEL = {"normal": "Normal", "crisis": "Crisis", "escalation": "Escalation"}
-ASSETS = ("acwi", "small_cap", "bonds", "cash")
+ASSETS = ("acwi", "small_cap", "gov_bonds", "ultra_short", "gold")
 EQUITY = ("acwi", "small_cap")
-DEFENSIVE = ("bonds", "cash")
+DEFENSIVE = ("gov_bonds", "ultra_short", "gold")  # bonds / liquidity / gold
 EPS = 1e-10  # float noise guard: exactly -20% must not count as "more than 20%"
 
 

@@ -5,7 +5,8 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
-from .regime import ASSETS, LABEL
+from .regime import ASSETS, DEFENSIVE, LABEL
+from .refill import contribution_split_pct
 
 
 @dataclass
@@ -52,6 +53,12 @@ def _target(cfg: dict, regime: str) -> str:
     return "Target " + LABEL[regime] + ": " + ", ".join(f"{lab[k]} {a[k]}%" for k in ASSETS)
 
 
+def _refill_split(cfg: dict, regime: str) -> str:
+    c = cfg["monthly_contribution_eur"]
+    split = contribution_split_pct(cfg, True, regime)
+    return ", ".join(f"{eur(c * split[a] / 100)} {cfg['asset_labels'][a]}" for a in DEFENSIVE if split[a] > 0)
+
+
 def started(ctx: dict, cfg: dict, restarted: bool = False) -> Message:
     r = ctx["regime"]
     title = (f"Monitoring restarted - rules changed - regime {LABEL[r]}" if restarted
@@ -70,8 +77,8 @@ def regime_down(ctx: dict, cfg: dict, tr) -> Message:
             verb = "buy" if pp > 0 else "use"
             lines.append(f"  {lab[a]}: {pp:+d} pp ({verb} {eur(abs(e))})")
     return Message(
-        "regime_down", f"Regime {LABEL[tr.old]} -> {LABEL[tr.new]}: buy equities with bonds+cash",
-        f"{_triggers(ctx)}\n{_status(ctx)}\nRule: shift bonds and cash into equities.\n" + "\n".join(lines) +
+        "regime_down", f"Regime {LABEL[tr.old]} -> {LABEL[tr.new]}: buy equities with defensive assets",
+        f"{_triggers(ctx)}\n{_status(ctx)}\nRule: shift defensive assets (bonds, ultra short, gold) into equities.\n" + "\n".join(lines) +
         f"\n(EUR based on configured portfolio value {eur(cfg['portfolio_value_eur'])}.)\n{_target(cfg, tr.new)}\n"
         f"{_levels(ctx)}",
         "high", "rotating_light,chart_with_downwards_trend", ctx.get("chart"))
@@ -81,8 +88,8 @@ def regime_up(ctx: dict, cfg: dict, tr, refill: dict) -> Message:
     c = cfg["monthly_contribution_eur"]
     return Message(
         "regime_up", f"Regime {LABEL[tr.old]} -> {LABEL[tr.new]}: refill phase starts",
-        f"{_triggers(ctx)}\n{_status(ctx)}\nRule: no sales. Send 100% of monthly contributions to bonds and cash "
-        f"(50/50, {eur(c / 2)} each) until they are back at target.\n"
+        f"{_triggers(ctx)}\n{_status(ctx)}\nRule: no sales. Send 100% of monthly contributions to the defensive assets "
+        f"({_refill_split(cfg, tr.new)}) until they are back at target.\n"
         f"Refill gap (estimate): {eur(refill['gap_eur'])} - about {-(-(refill['gap_eur'] - refill['filled_eur']) // c):.0f} months of contributions. "
         f"Safety net: sell the remainder after {cfg['refill_cap_months']} months "
         f"(from {refill['started']}).\n{_target(cfg, tr.new)}\n{_levels(ctx)}",
@@ -92,8 +99,8 @@ def regime_up(ctx: dict, cfg: dict, tr, refill: dict) -> Message:
 def refill_reminder(ctx: dict, cfg: dict, refill: dict, cap: str) -> Message:
     c = cfg["monthly_contribution_eur"]
     return Message(
-        "refill_reminder", "Payday: contribution to bonds + cash",
-        f"Refill phase active. This month: {eur(c / 2)} to bonds, {eur(c / 2)} to cash, nothing to equities.\n"
+        "refill_reminder", "Payday: contribution to defensive assets",
+        f"Refill phase active. This month: {_refill_split(cfg, ctx['regime'])}, nothing to equities.\n"
         f"Progress (estimate, incl. this month): {eur(refill['filled_eur'])} of {eur(refill['gap_eur'])}. "
         f"Safety-net date: {cap}.\nUpdate holdings in the dashboard for the exact gap.\n{_status(ctx)}",
         "default", "moneybag")
@@ -101,7 +108,7 @@ def refill_reminder(ctx: dict, cfg: dict, refill: dict, cap: str) -> Message:
 
 def refill_complete(ctx: dict, cfg: dict) -> Message:
     mode = cfg.get("normal_contribution_mode", "by_target")
-    return Message("refill_complete", "Refill complete - bonds and cash back at target",
+    return Message("refill_complete", "Refill complete - defensive assets back at target",
                    f"Contributions return to normal mode ({mode}).\n{_target(cfg, ctx['regime'])}\n{_status(ctx)}",
                    "low", "tada")
 
@@ -109,7 +116,7 @@ def refill_complete(ctx: dict, cfg: dict) -> Message:
 def sell_remainder(ctx: dict, cfg: dict, remaining: float) -> Message:
     return Message(
         "sell_remainder", "Refill not done after 12 months: sell the remainder",
-        f"Safety net reached. Rule: sell equities to bring bonds and cash back to target. "
+        f"Safety net reached. Rule: sell equities to bring the defensive assets back to target. "
         f"Remaining gap (estimate): {eur(remaining)} - check the dashboard with current holdings.\n"
         f"{_target(cfg, ctx['regime'])}\n{_status(ctx)}",
         "high", "warning")

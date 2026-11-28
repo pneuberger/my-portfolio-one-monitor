@@ -121,3 +121,4 @@ form#holdings input {
 .pill.normal { background: var(--normal); } .pill.crisis { background: var(--crisis); } .pill.escalation { background: var(--escalation); }
 button.link { border: 0; background: none; color: var(--accent); font: inherit; padding: 8px 0 0; cursor: pointer; }
 footer { text-align: center; margin-top: 8px; }
+.asset-name { display: block; font-size: 11px; opacity: .8; line-height: 1.3; }

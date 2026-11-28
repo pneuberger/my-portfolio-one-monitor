@@ -128,8 +128,8 @@ def test_upward_alert_starts_refill():
 
 def test_deltas_normal_to_crisis():
     tr = transition("normal", "crisis", CFG["allocations"], 40000)
-    assert tr.deltas_pp == {"acwi": 8, "small_cap": 2, "bonds": -5, "cash": -5}
-    assert tr.deltas_eur["acwi"] == 3200 and tr.deltas_eur["bonds"] == -2000
+    assert tr.deltas_pp == {"acwi": 8, "small_cap": 2, "gov_bonds": -4, "ultra_short": -4, "gold": -2}
+    assert tr.deltas_eur["acwi"] == 3200 and tr.deltas_eur["gov_bonds"] == -1600 and tr.deltas_eur["gold"] == -800
 
 
 def test_no_change_no_message():
@@ -208,10 +208,12 @@ def test_second_upward_crossing_extends_refill_keeps_start():
 
 
 def test_contribution_split_modes():
-    assert rf.contribution_split_pct(CFG, True, "normal") == {"acwi": 0, "small_cap": 0, "bonds": 50, "cash": 50}
-    assert rf.contribution_split_pct(CFG, False, "normal") == {"acwi": 70, "small_cap": 10, "bonds": 10, "cash": 10}
+    assert rf.contribution_split_pct(CFG, True, "normal") == {"acwi": 0, "small_cap": 0, "gov_bonds": 40,
+                                                              "ultra_short": 40, "gold": 20}
+    assert rf.contribution_split_pct(CFG, False, "normal") == {"acwi": 70, "small_cap": 10, "gov_bonds": 8,
+                                                               "ultra_short": 8, "gold": 4}
     eq = rf.contribution_split_pct({**CFG, "normal_contribution_mode": "all_equity"}, False, "normal")
-    assert eq["acwi"] == 87.5 and eq["bonds"] == 0
+    assert eq["acwi"] == 87.5 and eq["gov_bonds"] == 0 and eq["gold"] == 0
 
 
 def test_public_dashboard_data_has_no_eur_amounts():
@@ -219,7 +221,8 @@ def test_public_dashboard_data_has_no_eur_amounts():
     s = state_in("escalation")
     run([100, 90], s, today=date(2025, 3, 20))
     blob = json.dumps(dashboard_data(df_of([100, 90]), CFG, s, date(2025, 3, 20)))
-    assert "40000" not in blob and "8000" not in blob and "eur" not in blob.lower().replace("eur inflation", "")
+    assert "40000" not in blob and "8000" not in blob
+    assert "_eur" not in blob and "portfolio_value" not in blob and "monthly_contribution" not in blob
     assert "_eur" not in json.dumps(s)
 
 

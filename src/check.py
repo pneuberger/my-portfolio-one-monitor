@@ -16,7 +16,7 @@ import pandas as pd
 
 from . import chart, notify, refill as rf
 from .data import fetch_history, load_history, save_history
-from .regime import (ASSETS, LABEL, defensive_pct, regime_path, transition, trigger_levels,
+from .regime import (ASSETS, DEFENSIVE, LABEL, defensive_pct, regime_path, transition, trigger_levels,
                      window_extreme_dates)
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -163,7 +163,8 @@ def dashboard_data(df: pd.DataFrame, cfg: dict, state: dict, today: date) -> dic
     rules = cfg["rules"]
     out = {"generated": datetime.now(BERLIN).isoformat(timespec="seconds"), "today": today.isoformat(),
            "index_name": cfg["index_name"], "rules": rules, "allocations": cfg["allocations"],
-           "asset_labels": cfg["asset_labels"], "assets": list(ASSETS),
+           "asset_labels": cfg["asset_labels"], "asset_names": cfg.get("asset_names", {}),
+           "assets": list(ASSETS), "defensive": list(DEFENSIVE),
            "normal_contribution_mode": cfg.get("normal_contribution_mode", "by_target"),
            "refill_cap_months": cfg["refill_cap_months"],
            "payday_day": cfg["payday_day"], "failed_fetches": state["failed_fetches"],

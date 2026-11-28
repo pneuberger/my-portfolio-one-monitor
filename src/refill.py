@@ -1,4 +1,5 @@
-"""Refill phase after an upward crossing: no sales, contributions go to bonds and cash.
+"""Refill phase after an upward crossing: no sales, contributions go to the defensive assets
+(govt bonds 1-3Y, ultra short, gold) in proportion to their Normal targets.
 
 The public repo must not reveal portfolio size, so the state stores the gap in
 percentage points of the portfolio and the number of paid months. EUR amounts are
@@ -73,7 +74,9 @@ def cancel(refill: dict) -> dict:
 def contribution_split_pct(cfg: dict, refill_active: bool, regime: str) -> dict:
     """Share of the monthly contribution per asset, in percent."""
     if refill_active:
-        return {a: (100.0 / len(DEFENSIVE) if a in DEFENSIVE else 0.0) for a in ASSETS}
+        base = cfg["allocations"]["normal"]
+        total = sum(base[a] for a in DEFENSIVE)
+        return {a: (100.0 * base[a] / total if a in DEFENSIVE else 0.0) for a in ASSETS}
     alloc = cfg["allocations"][regime]
     if cfg.get("normal_contribution_mode", "by_target") == "all_equity":
         eq = sum(alloc[a] for a in EQUITY)
