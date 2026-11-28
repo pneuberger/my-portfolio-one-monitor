@@ -46,7 +46,7 @@ def render(df: pd.DataFrame, rules: dict, out: Path, years: int = 5) -> Path:
     for lv in levels:
         ax1.axhline(lv["level"], color=COLORS[lv["to"]], lw=1.0, ls="-.",
                     label=f"{LABEL[lv['to']]} {lv['op']} {lv['level']:,.0f}")
-    ax1.set_title(f"MSCI World - {last['date']:%Y-%m-%d}: {last['close']:,.0f}, "
+    ax1.set_title(f"MSCI World - {last['date']:%d.%m.%Y}: {last['close']:,.0f}, "
                   f"{last['dd']:+.1%} vs 3y high - {LABEL[regime]}",
                   color=COLORS[regime], fontsize=11, loc="left")
     ax1.legend(loc="upper left", fontsize=8, frameon=False)

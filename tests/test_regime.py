@@ -159,7 +159,7 @@ def test_missed_days_one_alert_with_all_triggers():
     msgs = run([100, 79, 59], s)   # Normal -> Crisis -> Escalation while not running
     assert kinds(msgs) == ["regime_down"]
     assert "Normal -> Escalation" in msgs[0].title
-    assert msgs[0].body.count("on 2024-01-0") == 2
+    assert msgs[0].body.count(".01.2024: ") == 2
 
 
 # --- refill ------------------------------------------------------------------------

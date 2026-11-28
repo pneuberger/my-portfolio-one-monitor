@@ -24,6 +24,14 @@ DEFENSIVE = ("gov_bonds", "ultra_short", "gold")  # bonds / liquidity / gold
 EPS = 1e-10  # float noise guard: exactly -20% must not count as "more than 20%"
 
 
+def de_date(iso: str | None) -> str:
+    """'2026-11-28' -> '28.11.2026' (display only; data stays ISO)."""
+    if not iso:
+        return "-"
+    y, m, d = str(iso)[:10].split("-")
+    return f"{d}.{m}.{y}"
+
+
 def window_days(years: float) -> int:
     return int(round(365.25 * years))
 

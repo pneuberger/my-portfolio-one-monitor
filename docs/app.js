@@ -19,6 +19,7 @@ const $ = (id) => document.getElementById(id);
 const fmt = (x, d = 0) => Number(x).toLocaleString("de-DE", { minimumFractionDigits: d, maximumFractionDigits: d });
 const eur = (x) => `€${fmt(Math.round(x))}`;
 const pct = (x, d = 1) => `${fmt(x * 100, d)}%`;
+const de = (iso) => (iso ? `${iso.slice(8, 10)}.${iso.slice(5, 7)}.${iso.slice(0, 4)}` : "–");
 const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
 let DATA = null;
@@ -46,15 +47,15 @@ const LABEL = { normal: "Normal", crisis: "Crisis", escalation: "Escalation" };
 
 function renderRegime() {
   const d = DATA;
-  $("updated").textContent = d.close_date ? `Close ${d.close_date}` : "";
+  $("updated").textContent = d.close_date ? `Close ${de(d.close_date)}` : "";
   if (!d.regime) return;
   document.documentElement.style.setProperty("--regime", `var(--${d.regime})`);
   $("regime-name").textContent = d.regime_label;
   $("dd").textContent = `${d.drawdown > 0 ? "−" : ""}${pct(d.drawdown)}`;
-  $("dd-sub").textContent = `vs 3-year high · ${d.regime_label} since ${d.regime_since || "–"}`;
+  $("dd-sub").textContent = `vs 3-year high · ${d.regime_label} since ${de(d.regime_since)}`;
   $("close").textContent = fmt(d.close, 2);
-  $("high3y").innerHTML = `${fmt(d.high3y, 2)}<br><span class="muted small-text">${d.high3y_date}</span>`;
-  $("low3y").innerHTML = `${fmt(d.low3y, 2)} <span class="muted small-text">(+${pct(d.rise)})</span><br><span class="muted small-text">${d.low3y_date}</span>`;
+  $("high3y").innerHTML = `${fmt(d.high3y, 2)}<br><span class="muted small-text">${de(d.high3y_date)}</span>`;
+  $("low3y").innerHTML = `${fmt(d.low3y, 2)} <span class="muted small-text">(+${pct(d.rise)})</span><br><span class="muted small-text">${de(d.low3y_date)}</span>`;
   const anchorBox = $("anchor-box");
   anchorBox.hidden = !d.anchor;
   if (d.anchor) $("anchor").innerHTML = `${fmt(d.anchor, 2)} <span class="muted small-text">(${d.close >= d.anchor ? "+" : "−"}${pct(Math.abs(d.close / d.anchor - 1))})</span>`;
@@ -173,7 +174,7 @@ function axisLabel(labels, i) {
   if (prefs.range === 1) {
     if (cur.slice(0, 7) === prev.slice(0, 7)) return null;
     const m = +cur.slice(5, 7);
-    return (m - 1) % 3 === 0 ? `${cur.slice(5, 7)}/${cur.slice(2, 4)}` : null;
+    return (m - 1) % 3 === 0 ? `${cur.slice(5, 7)}.${cur.slice(0, 4)}` : null;
   }
   if (cur.slice(0, 4) === prev.slice(0, 4)) return null;
   const y = +cur.slice(0, 4);
@@ -237,7 +238,7 @@ function renderCharts() {
       ],
     },
     options: { ...common, plugins: { legend: { labels: { usePointStyle: true, pointStyleWidth: 30, generateLabels: lineLegend } }, regimeBg: bg,
-      tooltip: { callbacks: { label: (c) => `${c.dataset.label}: ${fmt(c.parsed.y, 0)}` } } } },
+      tooltip: { callbacks: { title: (items) => de(items[0].label), label: (c) => `${c.dataset.label}: ${fmt(c.parsed.y, 0)}` } } } },
     plugins: [regimeBgPlugin],
   });
 
@@ -253,7 +254,7 @@ function renderCharts() {
       ...common,
       scales: { ...common.scales, y: { min: minDd, max: 0.02, ticks: { callback: (v) => `${Math.round(v * 100)}%` } } },
       plugins: { legend: { display: false }, regimeBg: bg,
-        tooltip: { callbacks: { label: (c) => `${c.dataset.label}: ${pct(c.parsed.y)}` } } },
+        tooltip: { callbacks: { title: (items) => de(items[0].label), label: (c) => `${c.dataset.label}: ${pct(c.parsed.y)}` } } },
     },
     plugins: [regimeBgPlugin],
   });
@@ -352,8 +353,8 @@ function renderRefill() {
     <div class="kv"><span>Progress (${source})</span><strong>${pct(progress, 0)}</strong></div>
     <div class="kv"><span>Remaining gap</span><strong>${gap === null ? `${fmt(r.gap_pp)} pp at start – enter holdings for €` : eur(gap)}</strong></div>
     <div class="kv"><span>Months of contributions left</span><strong>${monthsNeeded}</strong></div>
-    <div class="kv"><span>Started</span><strong>${r.started}</strong></div>
-    <div class="kv"><span>Safety net (sell remainder)</span><strong>${r.cap_date} · ${monthsToCap} mo / ${daysToCap} d</strong></div>
+    <div class="kv"><span>Started</span><strong>${de(r.started)}</strong></div>
+    <div class="kv"><span>Safety net (sell remainder)</span><strong>${de(r.cap_date)} · ${monthsToCap} mo / ${daysToCap} d</strong></div>
     <p class="muted small-text">Each payday: ${splitTxt}. ${has && gap <= 0 ? "Your holdings show the defensive assets back at target." : ""}</p>`;
 }
 
@@ -364,7 +365,7 @@ function renderHistory() {
   const list = $("history");
   const shown = histAll ? ev : ev.slice(0, HIST_LIMIT);
   list.innerHTML = shown.length ? shown.map((e) => `
-    <li><div class="hist-top"><span>${e.date}</span>
+    <li><div class="hist-top"><span>${de(e.date)}</span>
       <span><span class="pill ${e.from}">${LABEL[e.from]}</span> → <span class="pill ${e.to}">${LABEL[e.to]}</span></span></div>
       ${e.trigger ? `<div class="muted small-text">${e.trigger}</div>` : ""}</li>`).join("")
     : `<li class="muted">${prefs.hist === "live" ? "No live signals yet." : "No events."}</li>`;

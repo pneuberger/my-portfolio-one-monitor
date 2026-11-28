@@ -16,7 +16,7 @@ import pandas as pd
 
 from . import chart, notify, refill as rf
 from .data import fetch_history, load_history, save_history
-from .regime import (ASSETS, DEFENSIVE, LABEL, defensive_pct, regime_path, transition, trigger_levels,
+from .regime import (ASSETS, DEFENSIVE, LABEL, de_date, defensive_pct, regime_path, transition, trigger_levels,
                      window_extreme_dates)
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -84,10 +84,11 @@ def evaluate(df: pd.DataFrame, cfg: dict, state: dict, today: date, fetch_ok: bo
     ctx["chart"] = chart_path
     # Rule triggers since the previous run (several if days were missed).
     new_events = [e for e in path.events if prev_close_date is None or e["date"] > prev_close_date]
-    ctx["triggers"] = [f"{LABEL[e['from']]} -> {LABEL[e['to']]} on {e['date']}: {e['trigger']}" for e in new_events]
+    ctx["triggers"] = [f"{LABEL[e['from']]} -> {LABEL[e['to']]} on {de_date(e['date'])}: {e['trigger']}"
+                       for e in new_events]
     if not ctx["triggers"] and path.events:
         e = path.events[-1]
-        ctx["triggers"] = [f"{LABEL[e['from']]} -> {LABEL[e['to']]} on {e['date']}: {e['trigger']}"]
+        ctx["triggers"] = [f"{LABEL[e['from']]} -> {LABEL[e['to']]} on {de_date(e['date'])}: {e['trigger']}"]
 
     old = state.get("last_notified_regime")
     if old is not None and state.get("rules_version") != RULES_VERSION:

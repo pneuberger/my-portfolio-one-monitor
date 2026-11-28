@@ -5,7 +5,7 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
-from .regime import ASSETS, DEFENSIVE, LABEL
+from .regime import ASSETS, DEFENSIVE, LABEL, de_date
 from .refill import contribution_split_pct
 
 
@@ -29,9 +29,9 @@ def pct(x: float) -> str:
 
 
 def _status(ctx: dict) -> str:
-    s = (f"Close: {ctx['close']:,.2f} ({ctx['date']})\n"
-         f"3y high: {ctx['high3y']:,.2f} ({ctx['high3y_date']}), {-ctx['dd'] * 100:+.1f}%\n"
-         f"3y low: {ctx['low3y']:,.2f} ({ctx['low3y_date']}), {ctx['rise'] * 100:+.1f}%")
+    s = (f"Close: {ctx['close']:,.2f} ({de_date(ctx['date'])})\n"
+         f"3y high: {ctx['high3y']:,.2f} ({de_date(ctx['high3y_date'])}), {-ctx['dd'] * 100:+.1f}%\n"
+         f"3y low: {ctx['low3y']:,.2f} ({de_date(ctx['low3y_date'])}), {ctx['rise'] * 100:+.1f}%")
     if ctx.get("anchor"):
         s += f"\nCrisis start level: {ctx['anchor']:,.2f}, {(ctx['close'] / ctx['anchor'] - 1) * 100:+.1f}%"
     return s
@@ -64,7 +64,7 @@ def started(ctx: dict, cfg: dict, restarted: bool = False) -> Message:
     title = (f"Monitoring restarted - rules changed - regime {LABEL[r]}" if restarted
              else f"Monitoring started - regime {LABEL[r]}")
     return Message("restarted" if restarted else "started", title,
-                   f"Regime {LABEL[r]} since {ctx['since']}.\n{_status(ctx)}\n{_target(cfg, r)}\n{_levels(ctx)}",
+                   f"Regime {LABEL[r]} since {de_date(ctx['since'])}.\n{_status(ctx)}\n{_target(cfg, r)}\n{_levels(ctx)}",
                    "default", "chart_with_upwards_trend")
 
 
@@ -92,7 +92,7 @@ def regime_up(ctx: dict, cfg: dict, tr, refill: dict) -> Message:
         f"({_refill_split(cfg, tr.new)}) until they are back at target.\n"
         f"Refill gap (estimate): {eur(refill['gap_eur'])} - about {-(-(refill['gap_eur'] - refill['filled_eur']) // c):.0f} months of contributions. "
         f"Safety net: sell the remainder after {cfg['refill_cap_months']} months "
-        f"(from {refill['started']}).\n{_target(cfg, tr.new)}\n{_levels(ctx)}",
+        f"(from {de_date(refill['started'])}).\n{_target(cfg, tr.new)}\n{_levels(ctx)}",
         "high", "white_check_mark,chart_with_upwards_trend", ctx.get("chart"))
 
 
@@ -102,7 +102,7 @@ def refill_reminder(ctx: dict, cfg: dict, refill: dict, cap: str) -> Message:
         "refill_reminder", "Payday: contribution to defensive assets",
         f"Refill phase active. This month: {_refill_split(cfg, ctx['regime'])}, nothing to equities.\n"
         f"Progress (estimate, incl. this month): {eur(refill['filled_eur'])} of {eur(refill['gap_eur'])}. "
-        f"Safety-net date: {cap}.\nUpdate holdings in the dashboard for the exact gap.\n{_status(ctx)}",
+        f"Safety-net date: {de_date(cap)}.\nUpdate holdings in the dashboard for the exact gap.\n{_status(ctx)}",
         "default", "moneybag")
 
 
@@ -125,7 +125,7 @@ def sell_remainder(ctx: dict, cfg: dict, remaining: float) -> Message:
 def data_problem(failures: int, error: str | None, last_date: str | None) -> Message:
     reason = error or "no new close received"
     return Message("data_problem", "Data problem: MSCI World close missing",
-                   f"{failures} consecutive runs without a new close. Last close: {last_date or 'none'}.\n"
+                   f"{failures} consecutive runs without a new close. Last close: {de_date(last_date) if last_date else 'none'}.\n"
                    f"Reason: {reason}\nCheck the GitHub Actions log.", "high", "warning")
 
 
