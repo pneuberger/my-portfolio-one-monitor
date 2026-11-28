@@ -11,7 +11,7 @@ import matplotlib.dates as mdates  # noqa: E402
 import matplotlib.pyplot as plt  # noqa: E402
 import pandas as pd  # noqa: E402
 
-from .regime import LABEL, regime_path, trigger_levels  # noqa: E402
+from .regime import LABEL, regime_path, trigger_levels, window_days  # noqa: E402
 
 COLORS = {"normal": "#2e7d32", "crisis": "#ef6c00", "escalation": "#c62828"}
 
@@ -36,8 +36,13 @@ def render(df: pd.DataFrame, rules: dict, out: Path, years: int = 5) -> Path:
                 ax.axvspan(seg["date"].iloc[0], seg["date"].iloc[-1], color=COLORS[r], alpha=0.12, lw=0)
 
     ax1.plot(view["date"], view["close"], color="#1565c0", lw=1.4, label="MSCI World (USD)")
-    ax1.plot(view["date"], view["high3y"], color="#555", lw=0.9, ls="--", label="3y high")
-    ax1.plot(view["date"], view["low3y"], color="#888", lw=0.9, ls=":", label="3y low")
+    # Current 3y high/low as single lines over the 3-year window they cover.
+    win = view["date"] > last["date"] - pd.Timedelta(days=window_days(rules["window_years"]))
+    wd = view.loc[win, "date"]
+    ax1.plot([wd.iloc[0], wd.iloc[-1]], [last["high3y"]] * 2, color="#555", lw=1.0, ls="--",
+             label=f"3y high {last['high3y']:,.0f}")
+    ax1.plot([wd.iloc[0], wd.iloc[-1]], [last["low3y"]] * 2, color="#888", lw=1.0, ls=":",
+             label=f"3y low {last['low3y']:,.0f}")
     for lv in levels:
         ax1.axhline(lv["level"], color=COLORS[lv["to"]], lw=1.0, ls="-.",
                     label=f"{LABEL[lv['to']]} {lv['op']} {lv['level']:,.0f}")

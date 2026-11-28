@@ -208,6 +208,11 @@ function renderCharts() {
   Chart.defaults.font.family = "system-ui, sans-serif";
 
   const flat = (v) => r.labels.map(() => v);
+  // Current 3y high/low as single lines, drawn only over the 3-year window they cover.
+  const lastDate = new Date(DATA.series.dates[DATA.series.dates.length - 1]);
+  lastDate.setDate(lastDate.getDate() - Math.round(365.25 * DATA.rules.window_years));
+  const winStart = lastDate.toISOString().slice(0, 10);
+  const inWindow = (v) => r.labels.map((d) => (d > winStart ? v : null));
   const common = {
     responsive: true, maintainAspectRatio: false, animation: false,
     interaction: { mode: "index", intersect: false },
@@ -226,8 +231,8 @@ function renderCharts() {
       labels: r.labels,
       datasets: [
         { label: "Close", data: r.close, borderColor: accent, backgroundColor: accent },
-        { label: "3y high", data: r.hi, borderColor: muted, borderDash: [4, 3], borderWidth: 1 },
-        { label: "3y low", data: r.lo, borderColor: muted, borderDash: [1, 3], borderWidth: 1 },
+        { label: `3y high ${fmt(DATA.high3y, 0)}`, data: inWindow(DATA.high3y), borderColor: muted, borderDash: [4, 3], borderWidth: 1.2 },
+        { label: `3y low ${fmt(DATA.low3y, 0)}`, data: inWindow(DATA.low3y), borderColor: muted, borderDash: [1, 3], borderWidth: 1.2 },
         ...triggerSets,
       ],
     },
