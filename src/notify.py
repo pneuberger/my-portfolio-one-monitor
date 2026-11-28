@@ -5,7 +5,7 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
-from .regime import ASSETS, DEFENSIVE, LABEL, de_date
+from .regime import ASSETS, DEFENSIVE, LABEL, de_date, de_num, de_pct
 from .refill import contribution_split_pct
 
 
@@ -21,25 +21,25 @@ class Message:
 
 def eur(x: float) -> str:
     sign = "-" if x < 0 else ""
-    return f"{sign}EUR {abs(x):,.0f}"
+    return f"{sign}EUR {de_num(abs(x), 0)}"
 
 
 def pct(x: float) -> str:
-    return f"{x * 100:.1f}%"
+    return de_pct(x * 100, sign=False)
 
 
 def _status(ctx: dict) -> str:
-    s = (f"Close: {ctx['close']:,.2f} ({de_date(ctx['date'])})\n"
-         f"3y high: {ctx['high3y']:,.2f} ({de_date(ctx['high3y_date'])}), {-ctx['dd'] * 100:+.1f}%\n"
-         f"3y low: {ctx['low3y']:,.2f} ({de_date(ctx['low3y_date'])}), {ctx['rise'] * 100:+.1f}%")
+    s = (f"Close: {de_num(ctx['close'])} ({de_date(ctx['date'])})\n"
+         f"3y high: {de_num(ctx['high3y'])} ({de_date(ctx['high3y_date'])}), {de_pct(-ctx['dd'] * 100)}\n"
+         f"3y low: {de_num(ctx['low3y'])} ({de_date(ctx['low3y_date'])}), {de_pct(ctx['rise'] * 100)}")
     if ctx.get("anchor"):
-        s += f"\nCrisis start level: {ctx['anchor']:,.2f}, {(ctx['close'] / ctx['anchor'] - 1) * 100:+.1f}%"
+        s += f"\nCrisis start level: {de_num(ctx['anchor'])}, {de_pct((ctx['close'] / ctx['anchor'] - 1) * 100)}"
     return s
 
 
 def _levels(ctx: dict) -> str:
-    parts = [f"{LABEL[lv['to']]} if close {lv['op']} {lv['level']:,.0f} "
-             f"({lv['pct'] * 100:+.0f}% vs {lv['basis']} {lv['basis_level']:,.0f})" for lv in ctx["levels"]]
+    parts = [f"{LABEL[lv['to']]} if close {lv['op']} {de_num(lv['level'], 0)} "
+             f"({de_pct(lv['pct'] * 100, 0)} vs {lv['basis']} {de_num(lv['basis_level'], 0)})" for lv in ctx["levels"]]
     return "Next: " + "; ".join(parts)
 
 
@@ -133,7 +133,7 @@ def weekly(ctx: dict, cfg: dict, refill: dict) -> Message:
     extra = ""
     if refill.get("active"):
         extra = f"\nRefill: {eur(refill['filled_eur'])} of {eur(refill['gap_eur'])}."
-    return Message("weekly", f"Weekly: regime {LABEL[ctx['regime']]}, {-ctx['dd'] * 100:+.1f}% vs 3y high",
+    return Message("weekly", f"Weekly: regime {LABEL[ctx['regime']]}, {de_pct(-ctx['dd'] * 100)} vs 3y high",
                    f"{_status(ctx)}\n{_target(cfg, ctx['regime'])}\n{_levels(ctx)}{extra}", "low", "calendar")
 
 

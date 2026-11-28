@@ -115,7 +115,7 @@ def test_downward_alert_crisis():
     s = state_in("normal")
     msgs = run([100, 79], s)
     assert kinds(msgs) == ["regime_down"] and msgs[0].priority == "high"
-    assert "-21.0% vs 3y high 100.00" in msgs[0].body
+    assert "-21,0% vs 3y high 100,00" in msgs[0].body
     assert s["last_notified_regime"] == "crisis"
 
 
@@ -283,3 +283,9 @@ def test_expected_close_date():
     assert expected_close_date(datetime(2026, 11, 24, 20, 30, tzinfo=utc)) == date(2026, 11, 23)  # session open
     assert expected_close_date(datetime(2026, 11, 24, 23, 30, tzinfo=utc)) == date(2026, 11, 24)  # after close
     assert expected_close_date(datetime(2026, 11, 30, 6, 15, tzinfo=utc)) == date(2026, 11, 27)  # Mon -> Fri
+
+
+def test_german_number_format():
+    from src.regime import de_num, de_pct
+    assert de_num(4595.3) == "4.595,30" and de_num(1234567.891, 0) == "1.234.568"
+    assert de_pct(-8.2) == "-8,2%" and de_pct(25, 0) == "+25%" and de_pct(8.24, sign=False) == "8,2%"

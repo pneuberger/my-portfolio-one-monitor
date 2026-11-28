@@ -32,6 +32,17 @@ def de_date(iso: str | None) -> str:
     return f"{d}.{m}.{y}"
 
 
+def de_num(x: float, decimals: int = 2) -> str:
+    """German number format: 4595.3 -> '4.595,30' (ASCII only, safe for ntfy headers)."""
+    return f"{x:,.{decimals}f}".replace(",", "_").replace(".", ",").replace("_", ".")
+
+
+def de_pct(x: float, decimals: int = 1, sign: bool = True) -> str:
+    """x in percent: -8.2 -> '-8,2%'."""
+    s = f"{x:+.{decimals}f}" if sign else f"{x:.{decimals}f}"
+    return s.replace(".", ",") + "%"
+
+
 def window_days(years: float) -> int:
     return int(round(365.25 * years))
 
@@ -101,7 +112,7 @@ def regime_path(df: pd.DataFrame, rules: dict) -> PathResult:
             events.append({
                 "date": d.strftime("%Y-%m-%d"), "from": regime, "to": new,
                 "direction": "down" if RANK[new] > RANK[regime] else "up",
-                "trigger": f"{move * 100:+.1f}% vs {ref_name} {ref:,.2f}",
+                "trigger": f"{de_pct(move * 100)} vs {ref_name} {de_num(ref)}",
                 "reference": ref_name, "reference_level": round(float(ref), 2),
                 "move": round(float(move), 4), "close": round(float(c), 2),
             })

@@ -11,7 +11,7 @@ import matplotlib.dates as mdates  # noqa: E402
 import matplotlib.pyplot as plt  # noqa: E402
 import pandas as pd  # noqa: E402
 
-from .regime import LABEL, regime_path, trigger_levels, window_days  # noqa: E402
+from .regime import LABEL, de_num, de_pct, regime_path, trigger_levels, window_days  # noqa: E402
 
 COLORS = {"normal": "#2e7d32", "crisis": "#ef6c00", "escalation": "#c62828"}
 
@@ -40,16 +40,17 @@ def render(df: pd.DataFrame, rules: dict, out: Path, years: int = 5) -> Path:
     win = view["date"] > last["date"] - pd.Timedelta(days=window_days(rules["window_years"]))
     wd = view.loc[win, "date"]
     ax1.plot([wd.iloc[0], wd.iloc[-1]], [last["high3y"]] * 2, color="#555", lw=1.0, ls="--",
-             label=f"3y high {last['high3y']:,.0f}")
+             label=f"3y high {de_num(last['high3y'], 0)}")
     ax1.plot([wd.iloc[0], wd.iloc[-1]], [last["low3y"]] * 2, color="#888", lw=1.0, ls=":",
-             label=f"3y low {last['low3y']:,.0f}")
+             label=f"3y low {de_num(last['low3y'], 0)}")
     for lv in levels:
         ax1.axhline(lv["level"], color=COLORS[lv["to"]], lw=1.0, ls="-.",
-                    label=f"{LABEL[lv['to']]} {lv['op']} {lv['level']:,.0f}")
-    ax1.set_title(f"MSCI World - {last['date']:%d.%m.%Y}: {last['close']:,.0f}, "
-                  f"{last['dd']:+.1%} vs 3y high - {LABEL[regime]}",
+                    label=f"{LABEL[lv['to']]} {lv['op']} {de_num(lv['level'], 0)}")
+    ax1.set_title(f"MSCI World - {last['date']:%d.%m.%Y}: {de_num(last['close'], 0)}, "
+                  f"{de_pct(last['dd'] * 100)} vs 3y high - {LABEL[regime]}",
                   color=COLORS[regime], fontsize=11, loc="left")
     ax1.legend(loc="upper left", fontsize=8, frameon=False)
+    ax1.yaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(lambda v, _: de_num(v, 0)))
     ax1.grid(alpha=0.25)
 
     th = rules["normal_to_crisis_drop_from_3y_high"]
