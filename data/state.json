@@ -1,7 +1,7 @@
 {
-  "rules_version": 2,
+  "rules_version": 3,
   "last_notified_regime": "normal",
-  "regime_since": "2024-01-22",
+  "regime_since": "2025-10-01",
   "refill": {
     "active": false,
     "started": null,
@@ -9,8 +9,16 @@
     "paid_months": 0,
     "last_reminder_month": null
   },
-  "failed_fetches": 1,
-  "last_close_date": "2026-11-25",
+  "failed_fetches": 0,
+  "last_close_date": "2026-11-27",
   "last_error": null,
-  "events": []
+  "events": [],
+  "manual_from": "2026-11-27",
+  "confirmations": [],
+  "calm_reminder": null,
+  "aux_failed": {
+    "eurusd": 0,
+    "vix": 0,
+    "baa": 0
+  }
 }
