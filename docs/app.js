@@ -180,6 +180,23 @@ function axisLabel(labels, i) {
   return prefs.range === 0 && y % 10 !== 0 ? null : String(y);
 }
 
+// Legend sample = a short line with the dataset's own color and dash pattern.
+function lineSwatch(color, dash) {
+  const c = document.createElement("canvas");
+  c.width = 22; c.height = 8;
+  const g = c.getContext("2d");
+  g.strokeStyle = color; g.lineWidth = 2; g.setLineDash(dash || []);
+  g.beginPath(); g.moveTo(0, 4); g.lineTo(22, 4); g.stroke();
+  return c;
+}
+
+function lineLegend(chart) {
+  return Chart.defaults.plugins.legend.labels.generateLabels(chart).map((l) => {
+    const ds = chart.data.datasets[l.datasetIndex];
+    return { ...l, pointStyle: lineSwatch(ds.borderColor, ds.borderDash) };
+  });
+}
+
 function renderCharts() {
   if (!DATA.series || typeof Chart === "undefined") return;
   const r = sliceRange(prefs.range);
@@ -214,7 +231,7 @@ function renderCharts() {
         ...triggerSets,
       ],
     },
-    options: { ...common, plugins: { legend: { labels: { boxWidth: 12, boxHeight: 2 } }, regimeBg: bg,
+    options: { ...common, plugins: { legend: { labels: { usePointStyle: true, pointStyleWidth: 30, generateLabels: lineLegend } }, regimeBg: bg,
       tooltip: { callbacks: { label: (c) => `${c.dataset.label}: ${fmt(c.parsed.y, 0)}` } } } },
     plugins: [regimeBgPlugin],
   });
