@@ -1,12 +1,22 @@
 {
-  "ticker": "^990100-USD-STRD",
   "index_name": "MSCI World (USD, price)",
+  "sources": {
+    "index": "^990100-USD-STRD",
+    "eurusd": "EURUSD=X",
+    "vix": "^VIX",
+    "baa": "fred:BAA10Y"
+  },
   "rules": {
     "window_years": 3,
     "normal_to_crisis_drop_from_3y_high": 0.2,
+    "normal_to_crisis_min_vix": 30,
     "crisis_to_escalation_drop_from_anchor": 0.25,
     "escalation_to_crisis_rise_from_3y_low": 0.5,
-    "crisis_to_normal_rise_from_anchor": 0.25
+    "calm": {
+      "near_3y_high": 0.05,
+      "max_vix_20d": 25,
+      "spread_reversal": 0.67
+    }
   },
   "allocations": {
     "normal": {
@@ -51,5 +61,6 @@
     "gov_bonds": "FTSE MTS HR MacWgt Gov Bd 1-3Y MP TR EUR",
     "ultra_short": "JPM GCI Ultra Short x Banks 2% IC TR USD",
     "gold": "Gold"
-  }
+  },
+  "confirm_url": "https://github.com/pneuberger/my-portfolio-one-monitor/actions/workflows/daily-check.yml"
 }

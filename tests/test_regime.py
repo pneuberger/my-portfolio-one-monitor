@@ -1,5 +1,5 @@
 import json
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -9,14 +9,26 @@ import pytest
 from src import backtest, refill as rf
 from src.check import RULES_VERSION, default_state, evaluate
 from src.data import drop_incomplete, fetch_history
-from src.regime import regime_path, rolling_extremes, transition, trigger_levels
+from src.regime import add_indicators, regime_path, transition, trigger_levels
 
 CFG = {**json.loads((Path(__file__).resolve().parent.parent / "config.json").read_text()),
        "portfolio_value_eur": 40000, "monthly_contribution_eur": 800}
 RULES = CFG["rules"]
 
 
-def df_of(closes, start="2024-01-01"):
+def seq(x, n):
+    return list(x) if isinstance(x, (list, tuple)) else [x] * n
+
+
+def frame_of(usd, vix=35.0, eur=None, baa=2.0, start="2024-01-01"):
+    """Synthetic frame. eur defaults to the USD values (EUR/USD constant)."""
+    n = len(usd)
+    return pd.DataFrame({"date": pd.bdate_range(start, periods=n), "usd": [float(x) for x in usd],
+                         "eur": [float(x) for x in (eur if eur is not None else usd)],
+                         "vix": seq(vix, n), "baa": seq(baa, n)})
+
+
+def df_of(closes, start="2024-01-01"):  # plain date/close series for the fetch tests
     return pd.DataFrame({"date": pd.bdate_range(start, periods=len(closes)), "close": [float(c) for c in closes]})
 
 
@@ -24,98 +36,117 @@ def kinds(msgs):
     return [m.kind for m in msgs]
 
 
-def run(closes, state, today=date(2025, 3, 20), ok=True, err=None):
-    return evaluate(df_of(closes), CFG, state, today, ok, err, None)
+def run(usd, state, today=date(2025, 3, 20), ok=True, err=None, aux=None, **kw):
+    return evaluate(frame_of(usd, **kw), CFG, state, today, ok, err, None, aux)
 
 
-def state_in(regime):
+def state_in(regime, manual_from=None):
     s = default_state()
     s["last_notified_regime"] = regime
     s["rules_version"] = RULES_VERSION
+    s["manual_from"] = manual_from
     return s
 
 
-def regimes(closes, start="2024-01-01"):
-    return list(regime_path(df_of(closes, start), RULES).df["regime"])
+def regimes(usd, **kw):
+    return list(regime_path(frame_of(usd, **kw), RULES).df["regime"])
 
 
-# --- the four book transitions, strict boundaries -----------------------------------
+# --- Normal -> Crisis: price (USD or EUR) AND VIX ----------------------------------------
 
-def test_normal_to_crisis_strictly_more_than_20pct_below_3y_high():
-    assert regimes([100, 80])[-1] == "normal"        # exactly -20% is not "more than 20%"
+def test_entry_needs_more_than_20pct_and_vix_30():
+    assert regimes([100, 80])[-1] == "normal"                  # exactly -20% is not "more than"
     assert regimes([100, 79.99])[-1] == "crisis"
+    assert regimes([100, 79], vix=29.9)[-1] == "normal"        # price alone is not enough
+    assert regimes([100, 79], vix=30)[-1] == "crisis"
 
 
-def test_crisis_to_escalation_25pct_below_anchor_not_high():
-    # Anchor = 79 (close on the day Crisis started). 0.75 * 79 = 59.25
-    assert regimes([100, 79, 59.25])[-1] == "crisis"
+def test_entry_through_eur_view():
+    # USD only -15%, but the dollar fell 10% against the euro -> EUR view -22.7%
+    assert regimes([100, 85], eur=[100, 85 / 1.1])[-1] == "crisis"
+    assert regimes([100, 85])[-1] == "normal"
+
+
+def test_price_only_where_vix_is_missing():
+    assert regimes([100, 79], vix=float("nan"))[-1] == "crisis"
+
+
+# --- Crisis <-> Escalation (book price rules, either currency) -----------------------------
+
+def test_crisis_to_escalation_25pct_below_crisis_start():
+    assert regimes([100, 79, 59.25])[-1] == "crisis"          # 0.75 * 79 = 59.25 (not "more than")
     assert regimes([100, 79, 59.24])[-1] == "escalation"
-    # 61 is -39% vs the high but only -22.8% vs the anchor -> still Crisis
-    assert regimes([100, 79, 61])[-1] == "crisis"
+    # EUR view falls more than 25% from its own start level
+    assert regimes([100, 79, 62], eur=[100, 79, 58])[-1] == "escalation"
 
 
-def test_escalation_to_crisis_50pct_above_3y_low():
-    # 3y low = 59 -> 1.5 * 59 = 88.5
+def test_escalation_to_crisis_50pct_above_3y_low_and_new_anchor():
     assert regimes([100, 79, 59, 88.5])[-1] == "escalation"
-    assert regimes([100, 79, 59, 88.51])[-1] == "crisis"
+    p = regime_path(frame_of([100, 79, 59, 88.51]), RULES)
+    assert p.regime == "crisis" and p.anchors["usd"] == 88.51
 
 
-def test_crisis_to_normal_25pct_above_anchor():
-    # Anchor 79 -> 1.25 * 79 = 98.75
-    assert regimes([100, 79, 98.75])[-1] == "crisis"
-    assert regimes([100, 79, 98.76])[-1] == "normal"
+# --- Crisis -> Normal: calm signals + confirmation ------------------------------------------
+
+def test_history_assumes_confirmation_on_first_calm_day():
+    # short frame: VIX/spread averages not yet available -> only "near 3y high" decides
+    assert regimes([100, 79, 94]) == ["normal", "crisis", "crisis"]   # -6%: not within 5%
+    assert regimes([100, 79, 96])[-1] == "normal"
 
 
-def test_hysteresis_stays_crisis_on_partial_recovery():
-    # Back to -10% vs the high, but not +25% vs the anchor -> still Crisis
-    assert regimes([100, 79, 85, 90]) == ["normal", "crisis", "crisis", "crisis"]
+def test_live_mode_needs_confirmation():
+    f = frame_of([100, 79, 96, 97])
+    live = regime_path(f, RULES, manual_from="2024-01-02")       # go-live on the Crisis day
+    assert live.regime == "crisis" and live.calm
+    confirmed = regime_path(f, RULES, manual_from="2024-01-02", confirmations=("2024-01-04",))
+    assert list(confirmed.df["regime"]) == ["normal", "crisis", "crisis", "normal"]
+    assert confirmed.events[-1]["trigger"] == "confirmed by you"
 
 
-def test_full_cycle_and_anchor_reset():
-    path = regime_path(df_of([100, 79, 59, 89, 70, 112]), RULES)
-    assert list(path.df["regime"]) == ["normal", "crisis", "escalation", "crisis", "crisis", "normal"]
-    assert [e["to"] for e in path.events] == ["crisis", "escalation", "crisis", "normal"]
-    # Re-entering Crisis from Escalation resets the anchor to 89:
-    # 70 is -21% vs 89 (no Escalation), 112 is +25.8% vs 89 (Normal).
-    assert list(path.df["anchor"])[3:5] == [89.0, 89.0]
-    assert path.events[1]["reference"] == "Crisis start" and path.events[2]["reference"] == "3y low"
+def test_calm_needs_two_thirds_of_spread_widening_reversed():
+    n_pre, n_crisis, n_rec = 30, 10, 40
+    usd = [100] * n_pre + [79] + [80] * n_crisis + [97] * n_rec + [97] * 30
+    vix = [15] * n_pre + [35] + [30] * n_crisis + [15] * n_rec + [15] * 30
+    baa = [2.0] * n_pre + [2.5] + [3.0] * n_crisis + [3.0] * n_rec + [2.2] * 30
+    p = regime_path(frame_of(usd, vix=vix, baa=baa), RULES, manual_from="2024-01-01")
+    calm = list(p.df["calm"])
+    rec_start = n_pre + 1 + n_crisis
+    assert not any(calm[:rec_start + n_rec])          # spread still at its peak (3.0) -> not calm
+    assert any(calm[rec_start + n_rec:])              # 20d avg drops below 2.0 + 0.33 * 1.0 -> calm
+    assert p.spread_pre == pytest.approx(2.0, abs=0.05) and p.spread_peak == pytest.approx(3.0)
 
 
 def test_trigger_levels_per_regime():
-    lv = trigger_levels("normal", 100, 60, None, RULES)
+    lv = trigger_levels(regime_path(frame_of([100, 95]), RULES), RULES)
     assert [(x["to"], x["op"], round(x["level"], 2)) for x in lv] == [("crisis", "below", 80.0)]
-    lv = trigger_levels("crisis", 100, 60, 79, RULES)
-    assert [(x["to"], round(x["level"], 2)) for x in lv] == [("escalation", 59.25), ("normal", 98.75)]
-    lv = trigger_levels("escalation", 100, 59, None, RULES)
+    assert lv[0]["also"] == "VIX >= 30"
+    lv = trigger_levels(regime_path(frame_of([100, 79, 80]), RULES, manual_from="2024-01-01"), RULES)
+    assert [(x["to"], x["op"]) for x in lv] == [("escalation", "below"), ("normal", "confirm")]
+    assert round(lv[0]["level"], 2) == 59.25
+    lv = trigger_levels(regime_path(frame_of([100, 79, 59, 60]), RULES), RULES)
     assert [(x["to"], round(x["level"], 2)) for x in lv] == [("crisis", 88.5)]
 
 
-# --- 3-year window --------------------------------------------------------------------
-
 def test_window_is_three_years_including_today():
-    df = pd.DataFrame({"date": pd.date_range("2020-01-01", periods=1200, freq="D"),
-                       "close": [float(i) for i in range(1200)]})
-    ext = rolling_extremes(df, 3)
-    assert ext["high3y"].iloc[-1] == 1199          # today included
-    assert ext["low3y"].iloc[-1] == 1199 - 1095    # 1096-day window
+    f = pd.DataFrame({"date": pd.date_range("2020-01-01", periods=1200, freq="D"),
+                      "usd": [float(i) for i in range(1200)], "eur": float("nan"),
+                      "vix": float("nan"), "baa": float("nan")})
+    ext = add_indicators(f, 3)
+    assert ext["high3y_usd"].iloc[-1] == 1199 and ext["low3y_usd"].iloc[-1] == 1199 - 1095
 
 
 def test_old_high_rolls_out_of_window():
-    # 100, then 4 years at 85 (-15%, Normal), then 79: vs the 3y high (85) that is only -7%.
-    closes = [100] + [85] * (4 * 261) + [79]
-    assert regimes(closes)[-1] == "normal"
-    # Same drop within 3 years of the high -> Crisis
-    closes = [100] + [85] * (2 * 261) + [79]
-    assert regimes(closes)[-1] == "crisis"
+    assert regimes([100] + [85] * (4 * 261) + [79])[-1] == "normal"
+    assert regimes([100] + [85] * (2 * 261) + [79])[-1] == "crisis"
 
 
 # --- notifications ------------------------------------------------------------------
 
-def test_downward_alert_crisis():
+def test_downward_alert_crisis_mentions_vix():
     s = state_in("normal")
     msgs = run([100, 79], s)
     assert kinds(msgs) == ["regime_down"] and msgs[0].priority == "high"
-    assert "-21,0% vs 3y high 100,00" in msgs[0].body
+    assert "-21,0% vs 3y high (USD), VIX 35,0" in msgs[0].body and "Stress: VIX 35,0" in msgs[0].body
     assert s["last_notified_regime"] == "crisis"
 
 
@@ -124,6 +155,19 @@ def test_upward_alert_starts_refill():
     msgs = run([100, 79, 59, 89], s)
     assert kinds(msgs) == ["regime_up"] and "no sales" in msgs[0].body
     assert s["refill"]["active"] and rf.amounts(s["refill"], CFG)[0] == 4000
+
+
+def test_calm_reminder_then_every_4_weeks_and_confirmation():
+    s = state_in("crisis", manual_from="2024-01-02")
+    usd = [100, 79, 96]
+    assert kinds(run(usd, s, today=date(2025, 3, 1))) == ["calm_reminder"]
+    assert kinds(run(usd, s, today=date(2025, 3, 2))) == []
+    assert kinds(run(usd, s, today=date(2025, 3, 29))) == ["calm_reminder"]
+    assert s["last_notified_regime"] == "crisis"
+    s["confirmations"].append({"date": "2024-01-03"})
+    msgs = run(usd, s, today=date(2025, 3, 30))
+    assert kinds(msgs) == ["regime_up"] and "confirmed by you" in msgs[0].body
+    assert s["refill"]["active"] and s["calm_reminder"] is None
 
 
 def test_deltas_normal_to_crisis():
@@ -136,21 +180,20 @@ def test_no_change_no_message():
     assert run([100, 95], state_in("normal")) == []
 
 
-def test_first_run_sends_started_only():
+def test_first_run_sets_go_live_and_sends_started():
     s = default_state()
-    msgs = run([100, 79], s)
+    msgs = run([100, 79, 96], s)
     assert kinds(msgs) == ["started"]
-    assert s["last_notified_regime"] == "crisis" and s["rules_version"] == RULES_VERSION
-    assert "Escalation if close below 59" in msgs[0].body
+    assert s["manual_from"] == "2024-01-03" and s["rules_version"] == RULES_VERSION
+    assert s["last_notified_regime"] == "normal"      # history: calm day 3 counts as confirmed
 
 
 def test_rules_change_restarts_instead_of_crossing_alert():
     s = state_in("normal")
-    s["rules_version"] = None  # state written by the old ATH rules
+    s["rules_version"] = 2
     msgs = run([100, 79], s)
     assert kinds(msgs) == ["restarted"]
-    assert s["last_notified_regime"] == "crisis" and s["rules_version"] == RULES_VERSION
-    assert not s["refill"]["active"]
+    assert s["last_notified_regime"] == "crisis" and s["manual_from"] == "2024-01-02"
 
 
 def test_missed_days_one_alert_with_all_triggers():
@@ -160,6 +203,16 @@ def test_missed_days_one_alert_with_all_triggers():
     assert kinds(msgs) == ["regime_down"]
     assert "Normal -> Escalation" in msgs[0].title
     assert msgs[0].body.count(".01.2024: ") == 2
+
+
+def test_aux_data_problem_alert():
+    s = state_in("normal")
+    bad = {"vix": {"ok": False, "error": "timeout", "last": "2024-01-01"}}
+    assert kinds(run([100, 95], s, aux=bad)) == []
+    msgs = run([100, 95], s, aux=bad)
+    assert kinds(msgs) == ["data_problem"] and "VIX" in msgs[0].title
+    run([100, 95], s, aux={"vix": {"ok": True, "error": None, "last": "2024-01-02"}})
+    assert s["aux_failed"]["vix"] == 0
 
 
 # --- refill ------------------------------------------------------------------------
@@ -220,9 +273,10 @@ def test_public_dashboard_data_has_no_eur_amounts():
     from src.check import dashboard_data
     s = state_in("escalation")
     run([100, 90], s, today=date(2025, 3, 20))
-    blob = json.dumps(dashboard_data(df_of([100, 90]), CFG, s, date(2025, 3, 20)))
+    blob = json.dumps(dashboard_data(frame_of([100, 90]), CFG, s, date(2025, 3, 20)))
     assert "40000" not in blob and "8000" not in blob
-    assert "_eur" not in blob and "portfolio_value" not in blob and "monthly_contribution" not in blob
+    for key in ("gap_eur", "filled_eur", "remaining_eur", "portfolio_value", "monthly_contribution"):
+        assert key not in blob
     assert "_eur" not in json.dumps(s)
 
 
@@ -269,7 +323,7 @@ def test_drop_incomplete_today_bar():
 # --- backtest ----------------------------------------------------------------------
 
 def test_backtest_matches_live_engine():
-    ev = backtest.regime_events(df_of([100, 79, 59, 89, 112]), RULES)
+    ev = backtest.regime_events(frame_of([100, 79, 59, 89, 112]), RULES)
     assert [(e["from"], e["to"]) for e in ev] == [
         ("normal", "crisis"), ("crisis", "escalation"), ("escalation", "crisis"), ("crisis", "normal")]
     assert all(e["source"] == "backtest" for e in ev)

@@ -32,14 +32,44 @@ def _status(ctx: dict) -> str:
     s = (f"Close: {de_num(ctx['close'])} ({de_date(ctx['date'])})\n"
          f"3y high: {de_num(ctx['high3y'])} ({de_date(ctx['high3y_date'])}), {de_pct(-ctx['dd'] * 100)}\n"
          f"3y low: {de_num(ctx['low3y'])} ({de_date(ctx['low3y_date'])}), {de_pct(ctx['rise'] * 100)}")
+    if ctx.get("dd_eur") is not None:
+        s += f"\nEUR view: {de_pct(-ctx['dd_eur'] * 100)} vs 3y high"
     if ctx.get("anchor"):
         s += f"\nCrisis start level: {de_num(ctx['anchor'])}, {de_pct((ctx['close'] / ctx['anchor'] - 1) * 100)}"
-    return s
+        if ctx.get("anchor_eur_move") is not None:
+            s += f" (EUR {de_pct(ctx['anchor_eur_move'] * 100)})"
+    return s + "\n" + _stress(ctx)
+
+
+def _n(x, decimals: int = 2) -> str:
+    return "-" if x is None else de_num(x, decimals)
+
+
+def _stress(ctx: dict) -> str:
+    st = ctx.get("stress") or {}
+    parts = []
+    if st.get("vix") is not None:
+        parts.append(f"VIX {_n(st['vix'], 1)} (20d {_n(st['vix20'], 1)}, avg {_n(st['vix_avg'], 1)})")
+    if st.get("baa") is not None:
+        spread = f"Baa spread {_n(st['baa'])}% (avg {_n(st['baa_avg'])}%"
+        if st.get("spread_pre") is not None:
+            spread += f", pre-crisis {_n(st['spread_pre'])}%, peak {_n(st['spread_peak'])}%"
+        parts.append(spread + ")")
+    return "Stress: " + (" | ".join(parts) if parts else "-")
 
 
 def _levels(ctx: dict) -> str:
-    parts = [f"{LABEL[lv['to']]} if close {lv['op']} {de_num(lv['level'], 0)} "
-             f"({de_pct(lv['pct'] * 100, 0)} vs {lv['basis']} {de_num(lv['basis_level'], 0)})" for lv in ctx["levels"]]
+    parts = []
+    for lv in ctx["levels"]:
+        if lv["op"] == "confirm":
+            parts.append(f"{LABEL[lv['to']]} after {lv['also']}")
+            continue
+        t = (f"{LABEL[lv['to']]} if close {lv['op']} {de_num(lv['level'], 0)} "
+             f"({de_pct(lv['pct'] * 100, 0)} vs {lv['basis']} {de_num(lv['basis_level'], 0)}"
+             f"{' - or the EUR view crosses the same line' if lv.get('currency') else ''})")
+        if lv.get("also"):
+            t += f" and {lv['also']}"
+        parts.append(t)
     return "Next: " + "; ".join(parts)
 
 
@@ -122,11 +152,35 @@ def sell_remainder(ctx: dict, cfg: dict, remaining: float) -> Message:
         "high", "warning")
 
 
-def data_problem(failures: int, error: str | None, last_date: str | None) -> Message:
+def data_problem(failures: int, error: str | None, last_date: str | None, source: str = "MSCI World") -> Message:
     reason = error or "no new close received"
-    return Message("data_problem", "Data problem: MSCI World close missing",
-                   f"{failures} consecutive runs without a new close. Last close: {de_date(last_date) if last_date else 'none'}.\n"
+    return Message("data_problem", f"Data problem: {source} data missing",
+                   f"{failures} consecutive runs without fresh {source} data. Last value: "
+                   f"{de_date(last_date) if last_date else 'none'}.\n"
                    f"Reason: {reason}\nCheck the GitHub Actions log.", "high", "warning")
+
+
+def calm_reminder(ctx: dict, cfg: dict) -> Message:
+    st = ctx["stress"]
+    ck = st["checks"]
+    mark = lambda ok: "OK" if ok else ("-" if ok is None else "not yet")
+    return Message(
+        "calm_reminder", "Crisis: stress indicators back to normal - confirm return to Normal?",
+        f"All calm-down signals are met:\n"
+        f"  Index within {de_pct(st['near_pct'] * 100, 0, sign=False)} of 3y high (USD or EUR): {mark(ck['near_high'])}\n"
+        f"  VIX 20-day avg below {st['calm_vix20']}: {mark(ck['vix_calm'])}\n"
+        f"  Baa spread 20-day avg back to {_n(st['spread_target'])}% or lower: "
+        f"{mark(ck['spread_calm'])}\n"
+        f"Your decision: to switch to Normal, run the workflow 'Daily check' with 'Confirm return to Normal' "
+        f"ticked: {cfg.get('confirm_url', '')}\n"
+        f"Switching starts the refill phase (no sales). Repeated every 4 weeks while calm.\n{_status(ctx)}",
+        "default", "white_check_mark,question")
+
+
+def confirm_ignored(regime: str) -> Message:
+    return Message("confirm_ignored", "Confirmation ignored",
+                   f"'Confirm return to Normal' only applies in Crisis. Current regime: {LABEL[regime]}.",
+                   "low", "information_source")
 
 
 def weekly(ctx: dict, cfg: dict, refill: dict) -> Message:

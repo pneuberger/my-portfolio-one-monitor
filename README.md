@@ -1,6 +1,6 @@
 # My Portfolio One Monitor
 
-Watches the **MSCI World USD price index** (`^990100-USD-STRD`) every trading day. It works out the portfolio regime with the rules from *Erfolgreich wissenschaftlich investieren*, and sends **ntfy push notifications** (with a chart) to an Android phone when an action is due under the configured rules. A **PWA dashboard** on GitHub Pages shows the regime, charts, allocation vs. target and refill progress.
+Watches the **MSCI World price index** every trading day, in USD and in a EUR view, together with two stress indicators: the **VIX** and the **corporate bond spread** (Moody's Baa − 10-year Treasury). It works out the portfolio regime following *Erfolgreich wissenschaftlich investieren*, and sends **ntfy push notifications** (with a chart) to an Android phone when an action is due under the configured rules. A **PWA dashboard** on GitHub Pages shows the regime, charts, allocation vs. target and refill progress.
 
 Runs entirely on **GitHub Actions + GitHub Pages + ntfy.sh**. There is no server, database or cost.
 
@@ -15,20 +15,29 @@ Runs entirely on **GitHub Actions + GitHub Pages + ntfy.sh**. There is no server
 
 ### Regime changes
 
-From *Erfolgreich wissenschaftlich investieren* (2nd ed., p. 46, "Steuerung der Regimes in Krisen (vereinfacht)"):
+Based on *Erfolgreich wissenschaftlich investieren* (2nd ed., p. 46, "Steuerung der Regimes in Krisen (vereinfacht)"). The book names three signals: stock market losses, jumps in volatility, and corporate bond risk premiums. The monitor uses all three:
 
-| Change | Condition (MSCI World daily close) |
-|---|---|
-| Normal → Crisis | more than **20% below the 3-year high** |
-| Crisis → Escalation | more than **25% below the Crisis start level** |
-| Escalation → Crisis | more than **50% above the 3-year low** |
-| Crisis → Normal | more than **25% above the Crisis start level** |
+| Change | Condition | How |
+|---|---|---|
+| Normal → Crisis | more than **20% below the 3-year high** (USD **or** EUR view) **and VIX ≥ 30** | automatic |
+| Crisis → Escalation | more than **25% below the Crisis start level** (USD or EUR) | automatic |
+| Escalation → Crisis | more than **50% above the 3-year low** (USD or EUR) | automatic |
+| Crisis → Normal | **your confirmation**, with a reminder once all calm-down signals are met | manual |
 
-- The **Crisis start level** (the "anchor") is the close on the day Crisis was entered, from Normal or from Escalation. Normal → Crisis → Escalation therefore means about −40% from the 3-year high (0.80 × 0.75). Escalation → Crisis → Normal means about +87.5% from the 3-year low (1.5 × 1.25).
-- The 3-year window is rolling: the last 1,096 calendar days including today.
-- All conditions are strict ("more than"), as in the book.
-- The regime is **path-dependent**. It's computed by replaying the full history since 1972 every day, so the live check and the backtest use the same engine. Since 1972 this gives 26 regime changes.
-- The book also names qualitative signals (volatility jumps, corporate-bond risk premiums). These are **not automated**. Only the price conditions are.
+**Calm-down signals** (reminder, repeated every 4 weeks while they hold):
+- the index is within 5% of its 3-year high (USD or EUR view)
+- the VIX 20-day average is below 25
+- the corporate spread (20-day average) has reversed at least two-thirds of its widening since the Crisis began
+
+**Confirming the return to Normal:** on GitHub (web or app), open *Actions → Daily check → Run workflow*, tick **Confirm return to Normal**, then click **Run**. The dashboard links there when in Crisis. Confirming starts the refill phase. Outside Crisis, the confirmation is ignored, and you get a short notice saying so.
+
+Notes:
+- **EUR view** = the MSCI World USD price index divided by the EUR/USD rate. In 2022 only the USD index fell more than 20% (the dollar rose). In 2025 only the EUR view did (the dollar fell). Using either one catches both.
+- The **Crisis start level** is the close on the day Crisis was entered, in each currency.
+- The 3-year window is rolling: the last 1,096 calendar days including today. Price conditions are strict ("more than").
+- The regime is **path-dependent**. It's replayed over the full history every day. For the time before go-live (the first run with these rules), the return to Normal is assumed to be confirmed on the first calm day. That also gives the backtest in the dashboard.
+- **Calibration:** since 2004, these rules reproduce all of the fund author's published switches (2020, 2022, 2025) within about a month. Crisis entries: 09.03.2020, 13.06.2022, 07.04.2025. Calm-down reminders: 10.08.2020, 24.07.2023, 01.10.2025. That's only three episodes, so treat the thresholds as a reasonable reading of the book, not a precise model of the fund.
+- Data history: MSCI World since 1972, VIX since 1990 (before that, price only), EUR view since December 2003, Baa spread since 1986.
 - The allocations are my own, not the book's 80/20 / 90/10 / 100/0. The refill phase (below) is also my variant. The app only automates these rules. It gives no investment advice.
 
 ## How it works
@@ -36,20 +45,21 @@ From *Erfolgreich wissenschaftlich investieren* (2nd ed., p. 46, "Steuerung der 
 - **Daily close only.** Intraday moves don't count.
 - **Every regime change alerts.** There is no buffer and no confirmation days. Today's regime is compared with the **last notified** regime in `data/state.json`, so missed days and skipped regimes (Normal ↔ Escalation) produce exactly one alert.
 - **First run:** sends "monitoring started" with the current regime, target and the next trigger levels. If the rule engine changes (`RULES_VERSION` in `src/check.py`), the next run sends "monitoring restarted – rules changed" instead of a crossing alert.
-- **Downward crossing:** buy equities using the defensive assets. The alert lists the pp shifts and € amounts. The € figures are based on the `PORTFOLIO_VALUE_EUR` secret, which you update now and then.
-- **Upward crossing:** no sales. A **refill phase** starts: 100% of each monthly contribution goes to the defensive assets (40 / 40 / 20: govt bonds 1-3Y / ultra short / gold) until they are back at target.
+- **Regime falls (Normal → Crisis → Escalation):** buy equities using the defensive assets. The alert lists the pp shifts and € amounts. The € figures are based on the `PORTFOLIO_VALUE_EUR` secret, which you update now and then.
+- **Regime rises (Escalation → Crisis, or your confirmed Crisis → Normal):** no sales. A **refill phase** starts: 100% of each monthly contribution goes to the defensive assets (40 / 40 / 20: govt bonds 1-3Y / ultra short / gold) until they are back at target.
   - On payday you get a reminder: the first run on or after `payday_day`.
   - When the estimated gap is filled, you get "refill complete".
   - If it isn't filled after 12 months, you get "sell the remainder".
   - A second upward crossing adds to the open refill and keeps the original start date. A downward crossing cancels the refill.
-- **Data problems:** if 2 runs in a row bring no new close or hit a fetch error, you get an alert, repeated every 5 failed runs after that. The app never switches to another series.
+- **Data problems:** if 2 runs in a row bring no new MSCI World close or hit a fetch error, you get an alert, repeated every 5 failed runs after that. The same applies to EUR/USD, VIX and the Baa spread (stale means more than 6 days behind the index). The app never switches to another series.
 - **Privacy:** the repo is public (free Pages) and contains only index data and rules. Portfolio value and contribution are **GitHub secrets**: they appear only in notifications, never in committed files. Refill state is stored in percentage points and paid months. Holdings and the contribution amount are entered in the dashboard and stored **only in the phone's localStorage**.
 
 | Notification | Trigger | Priority |
 |---|---|---|
 | Monitoring started | first run | default |
 | Regime falls – buy equities | downward crossing | high + chart |
-| Regime rises – refill starts | upward crossing | high + chart |
+| Regime rises – refill starts | Escalation → Crisis, or confirmed Crisis → Normal | high + chart |
+| Calm-down reminder | in Crisis, all calm-down signals met (every 4 weeks) | default |
 | Contribution reminder | payday during refill | default |
 | Refill complete | estimated gap filled | low |
 | Sell the remainder | refill open after 12 months | high |
@@ -80,9 +90,11 @@ From *Erfolgreich wissenschaftlich investieren* (2nd ed., p. 46, "Steuerung der 
 
 | Key | Meaning |
 |---|---|
-| `thresholds` | `crisis` 0.20, `escalation` 0.40 (drawdown fractions) |
+| `sources` | `index` `^990100-USD-STRD`, `eurusd` `EURUSD=X`, `vix` `^VIX` (Yahoo), `baa` `fred:BAA10Y` (FRED) |
+| `rules` | `normal_to_crisis_drop_from_3y_high` 0.20, `normal_to_crisis_min_vix` 30, `crisis_to_escalation_drop_from_anchor` 0.25, `escalation_to_crisis_rise_from_3y_low` 0.50, `calm` (`near_3y_high` 0.05, `max_vix_20d` 25, `spread_reversal` 0.67) |
+| `confirm_url` | link to the Daily check workflow (shown in Crisis) |
 | `allocations` | target % per regime |
-| `normal_contribution_mode` | `by_target` (70/10/10/10) or `all_equity` (outside refill) |
+| `normal_contribution_mode` | `by_target` (70/10/8/8/4) or `all_equity` (outside refill) |
 | `payday_day` | day of month for the contribution reminder |
 | `refill_cap_months` | safety net, default 12 |
 | `data_alert_after_failures` / `data_alert_repeat_every` | data-problem alert cadence |
@@ -101,7 +113,8 @@ Private values are **not** in `config.json`. They come from the env vars `PORTFO
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 .venv/bin/python -m pytest -q
 .venv/bin/python -m src.check --dry-run            # prints messages instead of sending
-.venv/bin/python -m src.check --dry-run --history-csv my.csv --state /tmp/state.json --today 2026-12-01
+.venv/bin/python -m src.check --dry-run --offline --data-dir /tmp/data --state /tmp/state.json --today 2026-12-01
+.venv/bin/python -m src.check --confirm-normal   # same as ticking the box in the workflow
 cd docs && python3 -m http.server 8000            # dashboard at http://localhost:8000
 ```
 
@@ -111,8 +124,8 @@ cd docs && python3 -m http.server 8000            # dashboard at http://localhos
 
 ```
 src/check.py      entry point: fetch → classify → refill → notify → write state + dashboard data
-src/data.py       Yahoo fetch with retries, merge into data/history.csv, drop today's incomplete bar
-src/regime.py     regime state machine (3y high/low, Crisis anchor), trigger levels, transition deltas
+src/data.py       Yahoo/FRED fetch with retries, merge into data/*.csv (index, EUR/USD, VIX, Baa spread)
+src/regime.py     regime state machine (price USD/EUR + VIX entry, Crisis anchor, calm-down signals), trigger levels
 src/refill.py     refill phase: payday reminders, completion, 12-month cap
 src/notify.py     ntfy messages (Title/Priority/Tags/Click, PNG attachment)
 src/chart.py      notification/dashboard PNG

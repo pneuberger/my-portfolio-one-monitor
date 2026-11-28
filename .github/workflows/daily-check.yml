@@ -4,6 +4,11 @@ on:
   schedule:
     - cron: "15 6 * * 2-6"   # Tue-Sat 06:15 UTC (07:15 Berlin in winter), uses the previous US close
   workflow_dispatch:
+    inputs:
+      confirm_normal:
+        description: "Confirm return to Normal (only applies in Crisis; your decision)"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -36,7 +41,7 @@ jobs:
           NTFY_SERVER: ${{ secrets.NTFY_SERVER }}
           PORTFOLIO_VALUE_EUR: ${{ secrets.PORTFOLIO_VALUE_EUR }}
           MONTHLY_CONTRIBUTION_EUR: ${{ secrets.MONTHLY_CONTRIBUTION_EUR }}
-        run: python -m src.check
+        run: python -m src.check ${{ inputs.confirm_normal && '--confirm-normal' || '' }}
 
       - name: Commit changes
         if: always()   # keep fetched history even if a notification failed

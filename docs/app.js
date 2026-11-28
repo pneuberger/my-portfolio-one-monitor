@@ -60,11 +60,19 @@ function renderRegime() {
   anchorBox.hidden = !d.anchor;
   if (d.anchor) $("anchor").innerHTML = `${fmt(d.anchor, 2)} <span class="muted small-text">(${d.close >= d.anchor ? "+" : "−"}${pct(Math.abs(d.close / d.anchor - 1))})</span>`;
   $("triggers").innerHTML = `<div class="label">Next regime change</div>` + d.levels.map((lv) => {
+    if (lv.op === "confirm") {
+      return `<div class="kv"><span><span class="pill ${lv.to}">${LABEL[lv.to]}</span> after your confirmation</span>
+        <span class="muted">${d.stress && d.stress.calm ? "signals calm" : "not yet calm"}</span></div>
+        <div class="muted small-text trig-basis">Reminder when price, VIX and spreads have calmed down (see Stress)</div>`;
+    }
     const dist = lv.level / d.close - 1;
+    const eur = lv.eur_now != null ? ` · EUR view now ${lv.eur_now >= 0 ? "+" : "−"}${pct(Math.abs(lv.eur_now))}` : "";
+    const also = lv.also ? ` · and ${lv.also.replace(">=", "≥")}` : "";
     return `<div class="kv"><span><span class="pill ${lv.to}">${LABEL[lv.to]}</span> if close ${lv.op} <strong>${fmt(lv.level, 0)}</strong></span>
       <span class="muted">${dist >= 0 ? "+" : "−"}${pct(Math.abs(dist))} away</span></div>
-      <div class="muted small-text trig-basis">${lv.pct > 0 ? "+" : "−"}${fmt(Math.abs(lv.pct) * 100)}% vs ${lv.basis} ${fmt(lv.basis_level, 0)}</div>`;
+      <div class="muted small-text trig-basis">${lv.pct > 0 ? "+" : "−"}${fmt(Math.abs(lv.pct) * 100)}% vs ${lv.basis} ${fmt(lv.basis_level, 0)} (USD or EUR view)${eur}${also}</div>`;
   }).join("");
+  renderStress();
   const t = d.allocations[d.regime];
   $("target").textContent = "Target: " + d.assets.map((a) => `${d.asset_labels[a]} ${t[a]}%`).join(" · ");
   // Same threshold as the push alert: a single stale run is usually a US market holiday.
@@ -73,6 +81,42 @@ function renderRegime() {
   if (!w.hidden) {
     w.textContent = `Data warning: ${d.failed_fetches} run(s) without a new close. ${d.last_error || ""}`;
   }
+}
+
+// ---------- stress ----------
+function statusPill(ok, labels = ["calm", "elevated"]) {
+  if (ok === null || ok === undefined) return `<span class="pill neutral">–</span>`;
+  return ok ? `<span class="pill normal">${labels[0]}</span>` : `<span class="pill crisis">${labels[1]}</span>`;
+}
+
+function renderStress() {
+  const d = DATA, st = d.stress;
+  const box = $("stress");
+  if (!st) { box.innerHTML = ""; return; }
+  const vixHigh = st.vix != null && st.vix >= st.entry_vix;
+  const rows = [
+    `<div class="kv"><span>VIX <span class="muted small-text">(entry needs ≥ ${st.entry_vix})</span></span>
+      <span><strong>${st.vix != null ? fmt(st.vix, 1) : "–"}</strong> ${statusPill(st.vix == null ? null : !vixHigh, ["below entry", "≥ entry"])}</span></div>
+     <div class="muted small-text trig-basis">20-day avg ${st.vix20 != null ? fmt(st.vix20, 1) : "–"} · long-term avg ${fmt(st.vix_avg, 1)}</div>`,
+    `<div class="kv"><span>Corporate spread <span class="muted small-text">(Baa − 10y Treasury)</span></span>
+      <span><strong>${st.baa != null ? fmt(st.baa, 2) + "%" : "–"}</strong></span></div>
+     <div class="muted small-text trig-basis">20-day avg ${st.baa20 != null ? fmt(st.baa20, 2) : "–"}% · long-term avg ${fmt(st.baa_avg, 2)}%${
+       st.spread_pre != null ? ` · before Crisis ${fmt(st.spread_pre, 2)}%, peak ${fmt(st.spread_peak, 2)}%` : ""}</div>`,
+    `<div class="kv"><span>Index vs 3-year high</span><span><strong>USD −${pct(d.drawdown)}</strong>${
+       d.drawdown_eur != null ? ` · EUR −${pct(d.drawdown_eur)}` : ""}</span></div>`,
+  ];
+  let calm = "";
+  if (d.regime === "crisis") {
+    const c = st.checks;
+    calm = `<div class="label calm-head">Return to Normal – calm-down signals</div>
+      <div class="kv"><span>Index within ${fmt(st.near_pct * 100)}% of 3y high (USD or EUR)</span>${statusPill(c.near_high, ["yes", "no"])}</div>
+      <div class="kv"><span>VIX 20-day avg below ${st.calm_vix20}</span>${statusPill(c.vix_calm, ["yes", "no"])}</div>
+      <div class="kv"><span>Spread back to ${st.spread_target != null ? fmt(st.spread_target, 2) + "%" : "–"} or lower</span>${statusPill(c.spread_calm, ["yes", "no"])}</div>
+      <p class="small-text">${st.calm ? "All signals are calm. Switching to Normal is your decision." : "Not all signals are calm yet. You can still confirm if you judge differently."}</p>
+      ${d.confirm_url ? `<a class="button" href="${d.confirm_url}" target="_blank" rel="noopener">Confirm return to Normal on GitHub</a>
+      <p class="muted small-text">Opens the "Daily check" workflow: <em>Run workflow</em> → tick <em>Confirm return to Normal</em> → <em>Run</em>.</p>` : ""}`;
+  }
+  box.innerHTML = rows.join("") + calm;
 }
 
 // ---------- charts ----------
@@ -222,7 +266,7 @@ function renderCharts() {
   };
 
   Object.values(charts).forEach((c) => c.destroy());
-  const triggerSets = (DATA.levels || []).map((lv) => ({
+  const triggerSets = (DATA.levels || []).filter((lv) => lv.level != null).map((lv) => ({
     label: `${LABEL[lv.to]} ${lv.op === "below" ? "<" : ">"} ${fmt(lv.level, 0)}`, data: flat(lv.level),
     borderColor: colors[lv.to], borderDash: [6, 3], borderWidth: 1.2,
   }));

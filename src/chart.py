@@ -11,19 +11,17 @@ import matplotlib.dates as mdates  # noqa: E402
 import matplotlib.pyplot as plt  # noqa: E402
 import pandas as pd  # noqa: E402
 
-from .regime import LABEL, de_num, de_pct, regime_path, trigger_levels, window_days  # noqa: E402
+from .regime import LABEL, de_num, de_pct, trigger_levels, window_days  # noqa: E402
 
 COLORS = {"normal": "#2e7d32", "crisis": "#ef6c00", "escalation": "#c62828"}
 
 
-def render(df: pd.DataFrame, rules: dict, out: Path, years: int = 5) -> Path:
-    path = regime_path(df, rules)
-    d = path.df
-    d["dd"] = d["close"] / d["high3y"] - 1.0
+def render(path, rules: dict, out: Path, years: int = 5) -> Path:
+    d = path.df.rename(columns={"usd": "close", "high3y_usd": "high3y", "low3y_usd": "low3y", "dd_usd": "dd"})
     view = d[d["date"] >= d["date"].max() - pd.DateOffset(years=years)].reset_index(drop=True)
     last = d.iloc[-1]
     regime = path.regime
-    levels = trigger_levels(regime, last["high3y"], last["low3y"], path.anchor, rules)
+    levels = [lv for lv in trigger_levels(path, rules) if lv["level"] is not None]
 
     fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(8, 6), sharex=True,
                                    gridspec_kw={"height_ratios": [3, 2]}, dpi=110)
