@@ -1,0 +1,136 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Starts the GitHub "Daily check" workflow on a fixed schedule (EventBridge rule -> API destination
+  -> GitHub workflow_dispatch API). Replaces GitHub's own cron, which often starts hours late.
+  Failed calls (for example an expired token) raise a CloudWatch alarm that emails you.
+
+Parameters:
+  GitHubToken:
+    Type: String
+    NoEcho: true
+    MinLength: 20
+    Description: Fine-grained PAT, only this repository, permission "Actions - Read and write". Without "Bearer ".
+  AlertEmail:
+    Type: String
+    AllowedPattern: ".+@.+"
+    Description: Address that gets an email when the GitHub call fails.
+  Repo:
+    Type: String
+    Default: pneuberger/my-portfolio-one-monitor
+    Description: owner/name of the GitHub repository.
+  Workflow:
+    Type: String
+    Default: daily-check.yml
+    Description: Workflow file name in .github/workflows.
+  Branch:
+    Type: String
+    Default: main
+  ScheduleExpression:
+    Type: String
+    Default: cron(15 6 ? * TUE-SAT *)
+    Description: UTC. Default Tue-Sat 06:15 UTC (07:15 Berlin in winter, 08:15 in summer), after the US close.
+
+Resources:
+  GitHubConnection:
+    Type: AWS::Events::Connection
+    Properties:
+      Name: !Sub "${AWS::StackName}-github"
+      Description: GitHub PAT for workflow_dispatch (stored by EventBridge in Secrets Manager)
+      AuthorizationType: API_KEY
+      AuthParameters:
+        ApiKeyAuthParameters:
+          ApiKeyName: Authorization
+          ApiKeyValue: !Sub "Bearer ${GitHubToken}"
+
+  DispatchDestination:
+    Type: AWS::Events::ApiDestination
+    Properties:
+      Name: !Sub "${AWS::StackName}-github"
+      Description: GitHub workflow_dispatch endpoint
+      ConnectionArn: !GetAtt GitHubConnection.Arn
+      HttpMethod: POST
+      InvocationEndpoint: !Sub "https://api.github.com/repos/${Repo}/actions/workflows/${Workflow}/dispatches"
+      InvocationRateLimitPerSecond: 1
+
+  InvokeRole:
+    Type: AWS::IAM::Role
+    Properties:
+      # Created by infra/deployer.yml; limits this role to calling the API destination.
+      PermissionsBoundary: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/${AWS::StackName}-boundary"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: events.amazonaws.com }
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+                aws:SourceArn: !Sub "arn:${AWS::Partition}:events:${AWS::Region}:${AWS::AccountId}:rule/${AWS::StackName}-daily-check"
+      Policies:
+        - PolicyName: invoke-github-dispatch
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: events:InvokeApiDestination
+                Resource: !GetAtt DispatchDestination.Arn
+
+  DailyRule:
+    Type: AWS::Events::Rule
+    Properties:
+      Name: !Sub "${AWS::StackName}-daily-check"
+      Description: Starts the Daily check workflow
+      ScheduleExpression: !Ref ScheduleExpression
+      State: ENABLED
+      Targets:
+        - Id: github-dispatch
+          Arn: !GetAtt DispatchDestination.Arn
+          RoleArn: !GetAtt InvokeRole.Arn
+          Input: !Sub '{"ref":"${Branch}"}'
+          HttpParameters:
+            HeaderParameters:
+              Accept: application/vnd.github+json
+              X-GitHub-Api-Version: "2022-11-28"
+          RetryPolicy:
+            MaximumRetryAttempts: 4
+            MaximumEventAgeInSeconds: 3600
+
+  AlertTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: !Sub "${AWS::StackName}-alerts"
+      DisplayName: Portfolio monitor scheduler
+
+  AlertSubscription:
+    Type: AWS::SNS::Subscription
+    Properties:
+      TopicArn: !Ref AlertTopic
+      Protocol: email
+      Endpoint: !Ref AlertEmail
+
+  FailedInvocationsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "${AWS::StackName}-failed-dispatch"
+      AlarmDescription: >-
+        EventBridge could not start the GitHub Daily check workflow (check the token's expiry and
+        permissions, then redeploy with a new token).
+      Namespace: AWS/Events
+      MetricName: FailedInvocations
+      Dimensions:
+        - Name: RuleName
+          Value: !Ref DailyRule
+      Statistic: Sum
+      Period: 3600
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertTopic]
+
+Outputs:
+  RuleName:
+    Value: !Ref DailyRule
+  ConnectionArn:
+    Value: !GetAtt GitHubConnection.Arn

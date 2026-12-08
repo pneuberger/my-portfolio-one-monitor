@@ -1,0 +1,173 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  One-time setup, deployed once as root/admin: an IAM user "portfolio-deployer" that can only deploy
+  the portfolio-daily-dispatch stack (infra/github-dispatch.yml), and the CloudFormation role that does
+  the actual work. Console password and MFA for the user are set in the IAM console, not here.
+
+Parameters:
+  DispatchStackName:
+    Type: String
+    Default: portfolio-daily-dispatch
+    Description: Name of the stack the user may deploy. All its resources start with this name.
+
+Resources:
+  # Every IAM role the deploy role creates must carry this boundary, so it can never get more than
+  # permission to call the scheduler's own API destination.
+  DispatchRoleBoundary:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      ManagedPolicyName: !Sub "${DispatchStackName}-boundary"
+      Description: Maximum permissions for roles created by the dispatch stack
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Action: events:InvokeApiDestination
+            Resource: !Sub "arn:${AWS::Partition}:events:${AWS::Region}:${AWS::AccountId}:api-destination/${DispatchStackName}-*"
+
+  CfnDeployRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: portfolio-deployer-cfn-role
+      Description: Used by CloudFormation to deploy the dispatch stack
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: cloudformation.amazonaws.com }
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+      Policies:
+        - PolicyName: deploy-dispatch-stack
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: EventBridgeOwnResources
+                Effect: Allow
+                Action: events:*
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:events:${AWS::Region}:${AWS::AccountId}:rule/${DispatchStackName}-*"
+                  - !Sub "arn:${AWS::Partition}:events:${AWS::Region}:${AWS::AccountId}:connection/${DispatchStackName}-*"
+                  - !Sub "arn:${AWS::Partition}:events:${AWS::Region}:${AWS::AccountId}:api-destination/${DispatchStackName}-*"
+              - Sid: ConnectionSecret  # EventBridge stores the token as secret "events!connection/<name>/..."
+                Effect: Allow
+                Action: secretsmanager:*
+                Resource: !Sub "arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:events!connection/${DispatchStackName}-*"
+              - Sid: CreateRolesOnlyWithBoundary
+                Effect: Allow
+                Action: [iam:CreateRole, iam:PutRolePolicy, iam:PutRolePermissionsBoundary]
+                Resource: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${DispatchStackName}-*"
+                Condition:
+                  StringEquals:
+                    iam:PermissionsBoundary: !Ref DispatchRoleBoundary
+              - Sid: ManageOwnRoles
+                Effect: Allow
+                Action:
+                  - iam:GetRole
+                  - iam:DeleteRole
+                  - iam:GetRolePolicy
+                  - iam:DeleteRolePolicy
+                  - iam:ListRolePolicies
+                  - iam:ListAttachedRolePolicies
+                  - iam:UpdateAssumeRolePolicy
+                  - iam:UpdateRole
+                  - iam:UpdateRoleDescription
+                  - iam:TagRole
+                  - iam:UntagRole
+                  - iam:ListRoleTags
+                Resource: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${DispatchStackName}-*"
+              - Sid: PassOwnRolesToEventBridge
+                Effect: Allow
+                Action: iam:PassRole
+                Resource: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${DispatchStackName}-*"
+                Condition:
+                  StringEquals:
+                    iam:PassedToService: events.amazonaws.com
+              - Sid: AlertTopic
+                Effect: Allow
+                Action: sns:*
+                Resource: !Sub "arn:${AWS::Partition}:sns:${AWS::Region}:${AWS::AccountId}:${DispatchStackName}-*"
+              - Sid: AlertAlarm
+                Effect: Allow
+                Action: [cloudwatch:PutMetricAlarm, cloudwatch:DeleteAlarms, cloudwatch:TagResource,
+                         cloudwatch:UntagResource, cloudwatch:ListTagsForResource]
+                Resource: !Sub "arn:${AWS::Partition}:cloudwatch:${AWS::Region}:${AWS::AccountId}:alarm:${DispatchStackName}-*"
+              - Sid: DescribeAlarms
+                Effect: Allow
+                Action: cloudwatch:DescribeAlarms
+                Resource: "*"
+
+  DeployerUser:
+    Type: AWS::IAM::User
+    Properties:
+      UserName: portfolio-deployer
+      ManagedPolicyArns:
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/SignInLocalDevelopmentAccess"  # for `aws login`
+      Policies:
+        - PolicyName: deploy-dispatch-stack
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: DispatchStack
+                Effect: Allow
+                Action:
+                  - cloudformation:CreateStack
+                  - cloudformation:UpdateStack
+                  - cloudformation:DeleteStack
+                  - cloudformation:CreateChangeSet
+                  - cloudformation:DescribeChangeSet
+                  - cloudformation:ExecuteChangeSet
+                  - cloudformation:DeleteChangeSet
+                  - cloudformation:ListChangeSets
+                  - cloudformation:DescribeStacks
+                  - cloudformation:DescribeStackEvents
+                  - cloudformation:DescribeStackResource
+                  - cloudformation:DescribeStackResources
+                  - cloudformation:GetTemplate
+                  - cloudformation:CancelUpdateStack
+                  - cloudformation:ContinueUpdateRollback
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${DispatchStackName}/*"
+                  - !Sub "arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:changeSet/*"
+              - Sid: TemplateChecks
+                Effect: Allow
+                Action: [cloudformation:ValidateTemplate, cloudformation:GetTemplateSummary]
+                Resource: "*"
+              - Sid: PassDeployRole
+                Effect: Allow
+                Action: iam:PassRole
+                Resource: !GetAtt CfnDeployRole.Arn
+                Condition:
+                  StringEquals:
+                    iam:PassedToService: cloudformation.amazonaws.com
+              - Sid: VerifyScheduler
+                Effect: Allow
+                Action: [events:DescribeRule, events:ListTargetsByRule, events:DescribeConnection,
+                         events:DescribeApiDestination]
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:events:${AWS::Region}:${AWS::AccountId}:rule/${DispatchStackName}-*"
+                  - !Sub "arn:${AWS::Partition}:events:${AWS::Region}:${AWS::AccountId}:connection/${DispatchStackName}-*"
+                  - !Sub "arn:${AWS::Partition}:events:${AWS::Region}:${AWS::AccountId}:api-destination/${DispatchStackName}-*"
+              - Sid: VerifyMetrics
+                Effect: Allow
+                Action: [cloudwatch:GetMetricStatistics, cloudwatch:GetMetricData, cloudwatch:DescribeAlarms]
+                Resource: "*"
+              - Sid: OwnPassword
+                Effect: Allow
+                Action: iam:ChangePassword
+                Resource: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:user/portfolio-deployer"
+              - Sid: PasswordPolicy
+                Effect: Allow
+                Action: iam:GetAccountPasswordPolicy
+                Resource: "*"
+
+Outputs:
+  UserName:
+    Value: !Ref DeployerUser
+  DeployRoleArn:
+    Description: Pass as --role-arn when deploying infra/github-dispatch.yml
+    Value: !GetAtt CfnDeployRole.Arn
+  BoundaryArn:
+    Value: !Ref DispatchRoleBoundary

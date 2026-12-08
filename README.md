@@ -83,8 +83,37 @@ Notes:
    With the CLI: `gh secret set PORTFOLIO_VALUE_EUR --body <value>`.
 4. **Phone:** install **ntfy** from Google Play or F-Droid, tap **+**, and subscribe to the same topic. For a reliable delivery, allow ntfy to ignore battery optimisation.
 5. **Test:** go to *Actions → Test notification → Run workflow*. A push should arrive within seconds.
-6. **First check:** go to *Actions → Daily check → Run workflow*. You should get "monitoring started", and the workflow commits `data/state.json`. After that it runs by itself Tue–Sat at 06:15 UTC (07:15 Berlin in winter, 08:15 in summer).
+6. **First check:** go to *Actions → Daily check → Run workflow*. You should get "monitoring started", and the workflow commits `data/state.json`. To run it every day, set up the scheduler (see [Scheduling](#scheduling-aws-eventbridge)).
 7. **Install the dashboard:** open the Pages URL in Chrome on Android, then choose *⋮ → Add to Home screen / Install app*. Enter your holdings and monthly contribution there.
+
+## Scheduling (AWS EventBridge)
+
+GitHub's own `schedule` trigger is best effort and often started the check hours late or skipped it. Instead, an EventBridge rule in your AWS account calls GitHub's API Tue–Sat at 06:15 UTC (07:15 Berlin in winter, 08:15 in summer). That starts *Daily check* immediately, exactly like *Run workflow*. Everything is in `infra/github-dispatch.yml`: rule → API destination → GitHub, plus a CloudWatch alarm that emails you if the call fails (for example because the token expired).
+
+1. **GitHub token:** *Settings → Developer settings → Fine-grained tokens → Generate new token*. Under repository access, choose only this repository. Under permissions, set **Actions: Read and write** and nothing else. Set an expiry date and put a renewal reminder in your calendar. Starting a workflow through the API requires the write level. The token cannot read or change code, secrets or settings.
+2. **Deploy user (once, as root or admin):** `infra/deployer.yml` creates the IAM user `portfolio-deployer`. It may only use `aws login` and manage the `portfolio-daily-dispatch` stack. It also creates the role `portfolio-deployer-cfn-role` that CloudFormation uses, and a permissions boundary for the role the stack creates.
+   ```sh
+   aws cloudformation deploy --region eu-central-1 --stack-name portfolio-deployer \
+     --template-file infra/deployer.yml --capabilities CAPABILITY_NAMED_IAM
+   aws iam create-service-linked-role --aws-service-name apidestinations.events.amazonaws.com
+   ```
+   The second command creates the role EventBridge needs for API destinations. It's needed once per account, and fails harmlessly if the role already exists.
+   Then, in the IAM console, open *Users → portfolio-deployer → Security credentials*. Enable console access with a password, and assign an MFA device. Finally run `aws logout` and then `aws login` as `portfolio-deployer`, using the sign-in URL with your account ID.
+3. **Deploy the scheduler** (as `portfolio-deployer`). The token is typed in hidden, so it stays out of your shell history:
+   ```sh
+   read -s GH_TOKEN
+   aws cloudformation deploy --region eu-central-1 --stack-name portfolio-daily-dispatch \
+     --template-file infra/github-dispatch.yml --capabilities CAPABILITY_IAM \
+     --role-arn arn:aws:iam::<account-id>:role/portfolio-deployer-cfn-role \
+     --parameter-overrides GitHubToken="$GH_TOKEN" AlertEmail=you@example.com
+   unset GH_TOKEN
+   ```
+   Then confirm the subscription email from AWS SNS.
+4. **Test:** deploy once more with `ScheduleExpression="rate(5 minutes)"` added to the overrides. Within 5 minutes, `gh run list --workflow daily-check.yml -L 3` shows a new `workflow_dispatch` run. Then deploy again without that override to go back to the daily schedule.
+5. **Renew the token:** run the deploy command again with the new token.
+6. **Remove:** `aws cloudformation delete-stack --region eu-central-1 --stack-name portfolio-daily-dispatch` (as `portfolio-deployer`), then as root/admin the same for `portfolio-deployer`.
+
+Cost: a few invocations a month cost practically nothing. EventBridge stores the token in a Secrets Manager secret, which may add a small monthly fee (see the AWS pricing page).
 
 ## Configuration (`config.json`)
 
@@ -135,6 +164,6 @@ docs/             PWA (Chart.js from cdnjs), data.json + chart.png written daily
 
 ## Notes
 
-- GitHub pauses scheduled workflows in repos with no activity for 60 days. The daily data commits keep this repo active.
+- The workflow has no GitHub `schedule` trigger. If the EventBridge stack is not deployed, nothing runs by itself. A manual *Run workflow* always works.
 - Yahoo sometimes rate-limits GitHub runners. The fetch retries 3 times and raises the data-problem alert if it still fails.
 - If sending a notification fails, the run exits non-zero and `state.json` is **not** advanced, so the alert is retried on the next run.

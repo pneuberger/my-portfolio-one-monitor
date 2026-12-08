@@ -1,8 +1,8 @@
 name: Daily check
 
+# Started Tue-Sat 06:15 UTC by an AWS EventBridge rule (infra/github-dispatch.yml, see README),
+# because GitHub's own cron often started hours late or not at all. Uses the previous US close.
 on:
-  schedule:
-    - cron: "15 6 * * 2-6"   # Tue-Sat 06:15 UTC (07:15 Berlin in winter), uses the previous US close
   workflow_dispatch:
     inputs:
       confirm_normal:
